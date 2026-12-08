@@ -1,8 +1,14 @@
 # Cantinho do Caruru — Documentação Técnica
 
-Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.4**.
+Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.5**.
 
 ---
+
+## Listas 21.5 (08/12/2026)
+
+- Pedidos do dia, Gerenciar tudo e Histórico usam a mesma linha de pedido: número, cliente com itens em kg (`utils.descrever_itens` / `utils.cliente_html`), entrega, valor com saldo (`get_saldo_html`), status e ações com ícones. Unidade sempre **kg** (nunca "un." ou "potes").
+- Listras: a chave da linha recebe `ui.zebra(n)` (sufixo `_listra` nas ímpares) e as linhas ficam num `st.container(key="lista_*")`; vale também para a lista de clientes (`clirow_*`).
+- Gerenciar e Histórico trocaram `st.metric` por `ui.cartao` (quantidades neutras, dinheiro verde, a receber vermelho). A busca do Gerenciar ignora acentos e aceita número do pedido. Filtros sem emoji (chaves `_v2`).
 
 ## Visual 21.3 (08/12/2026)
 

@@ -362,3 +362,29 @@ def get_whatsapp_link(contato, texto=""):
         texto = contato
 
     return f'<a href="https://wa.me/{numero_limpo}" target="_blank" style="color: #25D366; text-decoration: none; font-weight: 600;">📱 {texto}</a>'
+
+def descrever_itens(pedido):
+    """'2 kg de caruru e 1 kg de bobó', com o desconto quando houver."""
+    def _kg(campo):
+        try:
+            return int(float(pedido.get(campo, 0) or 0))
+        except (TypeError, ValueError):
+            return 0
+    caruru, bobo = _kg('Caruru'), _kg('Bobo')
+    texto = " e ".join(i for i in (f"{caruru} kg de caruru" if caruru else "",
+                                   f"{bobo} kg de bobó" if bobo else "") if i) or "Sem itens"
+    try:
+        desconto = float(pedido.get('Desconto', 0) or 0)
+    except (TypeError, ValueError):
+        desconto = 0
+    return texto + (f", {desconto:.0f}% de desconto" if desconto else "")
+
+
+def cliente_html(pedido, meta):
+    """Célula do cliente nas listas de pedidos: linha curta (só no celular), nome,
+    itens em kg e marcas neutras (Delivery, Vegano, Extra, Obs.)."""
+    marcas = (get_delivery_badge(pedido.get('Delivery', False)) + get_vegano_badge(pedido.get('Vegano', False))
+              + get_extra_badge(pedido.get('Extra', False)) + get_obs_icon(pedido.get('Observacoes', '')))
+    return (f'<div class="cli"><span class="meta">{meta}</span>'
+            f'<strong>{safe_html(pedido["Cliente"])}</strong><small>{safe_html(descrever_itens(pedido))}</small>'
+            f'{"<div>" + marcas + "</div>" if marcas else ""}</div>')
