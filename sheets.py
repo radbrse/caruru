@@ -4,6 +4,10 @@ Integração com Google Sheets: conexão, sincronização, backup na nuvem.
 
 import streamlit as st
 import pandas as pd
+from pathlib import Path
+import copias_sheets as copias
+from integridade import atualizar_meta, combinar_sobrevivente, meta_local, precisa_recuperar
+from config import ARQUIVO_PEDIDOS, ARQUIVO_CLIENTES
 
 from config import logger, agora_brasil
 from storage import transacional, registrar_resultado_backup
@@ -162,8 +166,6 @@ def carregar_do_sheets(client, nome_aba):
 
         df = pd.DataFrame(dados[1:], columns=dados[0])
 
-        if "Data" in df.columns:
-            df["Data"] = pd.to_datetime(df["Data"], errors="coerce").dt.date
 
         logger.info(f"Dados carregados do Sheets: {nome_aba} ({len(df)} linhas)")
         return df, f"✅ {len(df)} registros carregados"
@@ -224,6 +226,24 @@ def sincronizar_com_sheets(modo='enviar'):
             # Snapshot do disco, nunca da sessão. A trava também serializa uploads.
             config = carregar_config()
             df_pedidos, df_clientes = carregar_pedidos(), carregar_clientes()
+            for arquivo, tabela in [(ARQUIVO_PEDIDOS, df_pedidos), (ARQUIVO_CLIENTES, df_clientes)]:
+                if precisa_recuperar(arquivo, tabela):
+                    raise ValueError('Base local ausente ou vazia sem confirmação. Recupere os dados antes do envio.')
+            planilha = obter_ou_criar_planilha(client)
+            if planilha is None:
+                raise ValueError('Planilha de backup indisponível.')
+            if copias.indice(planilha) is None:
+                # Preserva o backup anterior antes de tocar nas abas de uso diário.
+                p, msg_p = carregar_do_sheets(client, 'Pedidos')
+                c, msg_c = carregar_do_sheets(client, 'Clientes')
+                if p is None or c is None:
+                    raise ValueError(f'Backup anterior indisponível: {msg_p}; {msg_c}')
+                copias.conferir_legado(planilha, p, c)
+                from integridade import validar_pedidos
+                p = validar_pedidos(p)
+                if not {'Nome','Contato','Observacoes'}.issubset(c.columns):
+                    raise ValueError('Cabeçalho de clientes incompleto no backup anterior.')
+                copias.publicar(planilha, p, c, ler_config_negocio(client) or config)
             resultados = []
             for aba, df in [('Pedidos', df_pedidos), ('Clientes', df_clientes)]:
                 ok, msg = salvar_no_sheets(client, aba, df)
@@ -231,6 +251,7 @@ def sincronizar_com_sheets(modo='enviar'):
                 if not ok:
                     raise RuntimeError('Backup parcial: ' + '; '.join(resultados))
             salvar_config_negocio(client, config)
+            copias.publicar(planilha, df_pedidos, df_clientes, config)
             registrar_resultado_backup(True)
             try:
                 ws = obter_ou_criar_planilha(client).worksheet('Backups_Log')
@@ -239,12 +260,31 @@ def sincronizar_com_sheets(modo='enviar'):
             except Exception as e:
                 logger.warning(f'Backup confirmado, mas log auxiliar indisponível: {e}')
             return True, 'Pedidos, clientes e preço base confirmados no Sheets.'
-        if modo == 'receber':
-            df_pedidos, msg_p = carregar_do_sheets(client, 'Pedidos')
-            df_clientes, msg_c = carregar_do_sheets(client, 'Clientes')
-            if df_pedidos is None or df_clientes is None:
-                raise RuntimeError(f'Restauração cancelada antes de salvar: {msg_p}; {msg_c}')
-            config = ler_config_negocio(client)
+        if modo in ('receber', 'recuperar'):
+            planilha = obter_ou_criar_planilha(client)
+            meta = copias.indice(planilha)
+            if meta:
+                df_pedidos, df_clientes = copias.ler(planilha, meta)
+                momento = meta['data']
+            else:
+                df_pedidos, msg_p = carregar_do_sheets(client, 'Pedidos')
+                df_clientes, msg_c = carregar_do_sheets(client, 'Clientes')
+                if df_pedidos is None or df_clientes is None:
+                    raise ValueError(f'Restauração interrompida: {msg_p}; {msg_c}')
+                momento = copias.conferir_legado(planilha, df_pedidos, df_clientes)
+            config = ler_config_negocio(client) or (meta['config'] if meta else None)
+            preservados = []
+            if modo == 'recuperar':
+                for arquivo, carregar in [(ARQUIVO_PEDIDOS, carregar_pedidos), (ARQUIVO_CLIENTES, carregar_clientes)]:
+                    if Path(arquivo).exists():
+                        local = carregar()
+                        if not precisa_recuperar(arquivo, local):
+                            if arquivo == ARQUIVO_PEDIDOS:
+                                df_pedidos = combinar_sobrevivente(local, df_pedidos, 'ID_Pedido')
+                                preservados.append('pedidos')
+                            else:
+                                df_clientes = combinar_sobrevivente(local, df_clientes, 'Nome')
+                                preservados.append('clientes')
             if config is None:
                 raise RuntimeError('Preço base ausente no Sheets. Faça a migração pela configuração antes de restaurar.')
             ok, msg = restaurar_conjunto(df_pedidos, df_clientes, config)
@@ -253,7 +293,12 @@ def sincronizar_com_sheets(modo='enviar'):
             st.session_state.pedidos = carregar_pedidos()
             st.session_state.clientes = carregar_clientes()
             st.session_state.config = config
-            # A restauração foi normalizada localmente; um novo envio confirmará a assinatura.
+            if meta:
+                atualizar_meta(ultimo_id=max(meta_local().get('ultimo_id', 0), meta['ultimo_id']))
+            msg = f"Base disponível: {len(df_pedidos)} pedidos e {len(df_clientes)} clientes. Backup: {momento}."
+            if preservados:
+                msg += ' Mantida a cópia local de ' + ' e '.join(preservados) + '.'
+            st.session_state['resumo_recuperacao'] = msg
             return True, msg
         return False, 'Modo inválido. Use enviar ou receber.'
     except Exception as e:

@@ -1,6 +1,6 @@
 """
 Sistema de Gestão de Pedidos - Cantinho do Caruru
-Versão 21.1 - Persistência e regras financeiras revisadas
+Versão 21.2 - Recuperação verificada e proteção dos cadastros
 
 Módulos:
   config.py    - Constantes, logger, configurações
@@ -67,10 +67,7 @@ except ImportError:
 # ==============================================================================
 # INICIALIZAÇÃO
 # ==============================================================================
-if 'pedidos' not in st.session_state:
-    st.session_state.pedidos = carregar_pedidos()
-if 'clientes' not in st.session_state:
-    st.session_state.clientes = carregar_clientes()
+
 if 'chave_contato_automatico' not in st.session_state:
     st.session_state['chave_contato_automatico'] = ""
 if 'sync_automatico_habilitado' not in st.session_state:
@@ -86,24 +83,29 @@ if 'sync_stats' not in st.session_state:
         'ultimo_erro': None
     }
 
-# 🔄 AUTO-RESTORE: Detecta CSV vazio e restaura do Google Sheets
-if 'auto_restore_tentado' not in st.session_state:
-    st.session_state['auto_restore_tentado'] = False
-
-if not st.session_state['auto_restore_tentado']:
-    from config import ARQUIVO_PEDIDOS, ARQUIVO_CLIENTES
-    st.session_state['auto_restore_tentado'] = True
-    if not os.path.exists(ARQUIVO_PEDIDOS) or not os.path.exists(ARQUIVO_CLIENTES):
-        with st.spinner('Recuperando pedidos, clientes e preço do backup...'):
-            sucesso, msg = sincronizar_com_sheets('receber')
-        if not sucesso:
-            st.session_state['auto_restore_tentado'] = False
-            st.error(f'Recuperação não concluída. Nenhum novo pedido pode ser salvo: {msg}')
-            if st.button('Tentar restaurar novamente'):
-                st.rerun()
-            st.stop()
-        st.toast('Dados restaurados do backup em nuvem.', icon='✅')
-        st.rerun()
+# Reavaliar a base em cada sessão; nunca publicar dados ausentes como vazios.
+from storage import transacao_dados
+from integridade import precisa_recuperar
+from config import ARQUIVO_PEDIDOS, ARQUIVO_CLIENTES
+with transacao_dados():
+    try:
+        if 'pedidos' not in st.session_state or 'clientes' not in st.session_state or not (
+                os.path.isfile(ARQUIVO_PEDIDOS) and os.path.isfile(ARQUIVO_CLIENTES)):
+            locais = carregar_pedidos(), carregar_clientes()
+            if any(precisa_recuperar(arq, df) for arq, df in zip(
+                    (ARQUIVO_PEDIDOS, ARQUIVO_CLIENTES), locais)):
+                with st.spinner('Conferindo o backup de pedidos e clientes...'):
+                    sucesso, msg = sincronizar_com_sheets('recuperar')
+                if not sucesso:
+                    raise ValueError(msg)
+            else:
+                st.session_state.pedidos, st.session_state.clientes = locais
+    except Exception as erro:
+        st.error(f'Recuperação interrompida: {erro}')
+        st.button('Tentar restaurar novamente')
+        st.stop()
+if st.session_state.get('resumo_recuperacao'):
+    st.info(st.session_state['resumo_recuperacao'])
 
 # ==============================================================================
 # SIDEBAR

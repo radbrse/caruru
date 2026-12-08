@@ -411,8 +411,7 @@ def render():
                                     else:
                                         st.error(msg)
                                         logger.error(f"❌ Falha ao excluir pedido {id_para_excluir}: {msg}")
-                                        del st.session_state[f"confirmar_exclusao_{id_para_excluir}"]
-                                        st.rerun()
+                                        st.session_state.pop(f"confirmar_exclusao_{id_para_excluir}", None)
 
                             with col_conf_del2:
                                 if st.button("❌ CANCELAR", key=f"confirmar_nao_{pedido['ID_Pedido']}", use_container_width=True):

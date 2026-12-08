@@ -331,7 +331,8 @@ def render():
                             st.markdown(f"**💸 Desconto:** {pedido['Desconto']}%")
                         _ent_h = float(pedido.get('Entrada', 0.0) or 0.0)
                         if _ent_h > 0:
-                            _falta_h = max(0.0, float(pedido['Valor']) - _ent_h)
+                            from financeiro import resumo_pagamento
+                            _falta_h = resumo_pagamento(pedido)[2]
                             st.markdown(f"**💵 Entrada:** {formatar_valor_br(_ent_h)}")
                             if _falta_h > 0:
                                 st.markdown(f"**📥 Falta receber:** {formatar_valor_br(_falta_h)}")

@@ -63,7 +63,11 @@ def criar_pedido(cliente, caruru, bobo, data, hora, status, pagamento, contato, 
 
     # Leitura, ID e gravação sob a mesma transação.
     df_p = carregar_pedidos()
-    nid = gerar_id_sequencial(df_p)
+    from config import ARQUIVO_PEDIDOS, ARQUIVO_CLIENTES
+    from integridade import meta_local, precisa_recuperar
+    if precisa_recuperar(ARQUIVO_PEDIDOS, df_p) or precisa_recuperar(ARQUIVO_CLIENTES, carregar_clientes()):
+        return None, ['Base incompleta. Abra uma nova sessão para recuperar os dados antes de cadastrar.'], avisos
+    nid = max(gerar_id_sequencial(df_p), meta_local().get('ultimo_id', 0) + 1)
     try:
         val = calcular_total(qc, qb, dc)
     except ValueError as e:
@@ -102,8 +106,11 @@ def criar_pedido(cliente, caruru, bobo, data, hora, status, pagamento, contato, 
     sucesso_sync, msg_sync, tipo_op = sincronizar_dados_cliente(
         nome_cliente=cliente.strip(),
         contato=tel,
-        observacoes=""
+        observacoes="", enviar_backup=False
     )
+    if not sucesso_sync:
+        avisos.append(f'Pedido #{nid} salvo. Cadastro do cliente pendente: {msg_sync}')
+        st.session_state['cliente_pendente'] = (cliente.strip(), tel)
     if sucesso_sync and tipo_op in ["criado", "atualizado_nome"]:
         logger.info(f"🔄 Sincronização ao criar pedido: {msg_sync}")
 
@@ -207,7 +214,7 @@ def atualizar_pedido(id_pedido, campos_atualizar):
             sucesso_sync, msg_sync, tipo_op = sincronizar_dados_cliente(
                 nome_cliente=nome_cliente_atual,
                 contato=contato_atual,
-                observacoes=""
+                observacoes="", enviar_backup=False
             )
             if sucesso_sync and tipo_op != "sem_alteracao":
                 logger.info(f"🔄 Sincronização ao atualizar pedido #{id_pedido}: {msg_sync}")
@@ -231,6 +238,10 @@ def excluir_pedido(id_pedido, motivo=""):
             return False, f"❌ Pedido #{id_pedido} não encontrado."
 
         pedido = df[mask].iloc[0]
+        exibidos = st.session_state.pedidos
+        exibido = exibidos[exibidos.ID_Pedido == id_pedido]
+        if len(exibido) != 1 or not exibido.iloc[0].equals(pedido):
+            return False, 'O pedido mudou desde a confirmação. Recarregue os dados antes de excluir.'
         cliente = pedido.get('Cliente', 'Desconhecido')
 
         df_atualizado = df[~mask].reset_index(drop=True)
@@ -298,7 +309,7 @@ def sincronizar_contatos_pedidos(df_pedidos=None, df_clientes=None):
     return atualizados, len(mapa_contatos)
 
 @transacional
-def sincronizar_dados_cliente(nome_cliente, contato, nome_cliente_antigo=None, observacoes=""):
+def sincronizar_dados_cliente(nome_cliente, contato, nome_cliente_antigo=None, observacoes="", *, enviar_backup=True):
     """Sincroniza dados de cliente entre pedidos e cadastro de clientes."""
     try:
         logger.info(f"🔄 INICIANDO sincronizar_dados_cliente - Nome: '{nome_cliente}', Contato: '{contato}', Nome_Antigo: '{nome_cliente_antigo}'")
@@ -313,6 +324,10 @@ def sincronizar_dados_cliente(nome_cliente, contato, nome_cliente_antigo=None, o
         logger.info(f"📋 Após limpeza - Nome: '{nome_cliente}', Contato_Limpo: '{contato_limpo}'")
 
         df_clientes = carregar_clientes().copy()
+        from config import ARQUIVO_CLIENTES
+        from integridade import precisa_recuperar
+        if precisa_recuperar(ARQUIVO_CLIENTES, df_clientes):
+            return False, 'Base de clientes incompleta. Abra uma nova sessão para recuperá-la.', 'erro'
         revisao_clientes = df_clientes.attrs.copy()
         eventos_cliente = []
         def _registrar_depois(*args, **kwargs):
@@ -323,96 +338,22 @@ def sincronizar_dados_cliente(nome_cliente, contato, nome_cliente_antigo=None, o
         tipo_operacao = "sem_alteracao"
         mensagem = ""
 
-        if contato_limpo:
-            logger.info(f"🔍 Buscando cliente por contato: '{contato_limpo}'")
-
-            # Série local — não adiciona coluna ao DataFrame (evita race condition)
-            contatos_norm = df_clientes['Contato'].apply(limpar_telefone)
-            mask_contato = contatos_norm == contato_limpo
-
-            contatos_encontrados = mask_contato.sum()
-            logger.info(f"📊 Contatos encontrados: {contatos_encontrados}")
-
-            if mask_contato.any():
-                idx = df_clientes[mask_contato].index[0]
-                nome_antigo_cadastro = df_clientes.loc[idx, 'Nome']
-
-                logger.info(f"✅ Cliente encontrado - Nome atual no cadastro: '{nome_antigo_cadastro}', Nome novo: '{nome_cliente}'")
-
-                if nome_antigo_cadastro != nome_cliente:
-                    logger.info(f"📝 ATUALIZANDO nome do cliente: '{nome_antigo_cadastro}' → '{nome_cliente}'")
-                    df_clientes.loc[idx, 'Nome'] = nome_cliente
-
-                    _registrar_depois(
-                        tipo="ATUALIZAR_CLIENTE",
-                        id_pedido=0,
-                        campo="Nome",
-                        valor_antigo=nome_antigo_cadastro,
-                        valor_novo=nome_cliente
-                    )
-
-                    alterado = True
-                    tipo_operacao = "atualizado_nome"
-                    mensagem = f"Nome atualizado: '{nome_antigo_cadastro}' → '{nome_cliente}'"
-
-                if observacoes and observacoes.strip():
-                    obs_antigas = df_clientes.loc[idx, 'Observacoes']
-                    if str(obs_antigas) != str(observacoes):
-                        df_clientes.loc[idx, 'Observacoes'] = observacoes
-                        alterado = True
-                        if tipo_operacao == "sem_alteracao":
-                            tipo_operacao = "atualizado_observacoes"
-
-            else:
-                logger.info(f"✨ Criando novo cliente: '{nome_cliente}' (Contato: {contato_limpo})")
-
-                novo_cliente = {
-                    'Nome': nome_cliente,
-                    'Contato': contato_limpo,
-                    'Observacoes': observacoes if observacoes else ""
-                }
-
-                df_clientes = pd.concat([df_clientes, pd.DataFrame([novo_cliente])], ignore_index=True)
-
-                _registrar_depois(
-                    tipo="CRIAR_CLIENTE",
-                    id_pedido=0,
-                    campo="Cliente_Completo",
-                    valor_antigo="",
-                    valor_novo=f"{nome_cliente} - {contato_limpo}"
-                )
-
-                alterado = True
-                tipo_operacao = "criado"
-                mensagem = f"Novo cliente criado: '{nome_cliente}'"
+        nomes = df_clientes['Nome'].str.strip().str.casefold()
+        encontrados = df_clientes[nomes == nome_cliente.casefold()]
+        if len(encontrados) > 1:
+            return False, 'Há cadastros com o mesmo nome. Revise a base de clientes.', 'erro'
+        if encontrados.empty:
+            novo = dict(Nome=nome_cliente, Contato=contato_limpo, Observacoes=observacoes or '')
+            df_clientes = pd.concat([df_clientes, pd.DataFrame([novo])], ignore_index=True)
+            _registrar_depois('CRIAR_CLIENTE', 0, 'Nome', '', nome_cliente)
+            alterado, tipo_operacao, mensagem = True, 'criado', 'Cliente cadastrado.'
         else:
-            mask_nome = df_clientes['Nome'].str.strip() == nome_cliente
-
-            if mask_nome.any():
-                tipo_operacao = "sem_alteracao"
-                mensagem = "Cliente já existe (busca por nome, sem contato fornecido)"
-            else:
-                logger.info(f"✨ Criando novo cliente sem contato: '{nome_cliente}'")
-
-                novo_cliente = {
-                    'Nome': nome_cliente,
-                    'Contato': "",
-                    'Observacoes': observacoes if observacoes else ""
-                }
-
-                df_clientes = pd.concat([df_clientes, pd.DataFrame([novo_cliente])], ignore_index=True)
-
-                _registrar_depois(
-                    tipo="CRIAR_CLIENTE",
-                    id_pedido=0,
-                    campo="Cliente_Completo",
-                    valor_antigo="",
-                    valor_novo=f"{nome_cliente} - (sem contato)"
-                )
-
-                alterado = True
-                tipo_operacao = "criado"
-                mensagem = f"Novo cliente criado: '{nome_cliente}' (sem contato)"
+            idx = encontrados.index[0]
+            for campo, valor in [('Contato', contato_limpo), ('Observacoes', observacoes)]:
+                if valor and valor != df_clientes.at[idx, campo]:
+                    _registrar_depois('ATUALIZAR_CLIENTE', 0, campo, df_clientes.at[idx, campo], valor)
+                    df_clientes.at[idx, campo] = valor
+                    alterado, tipo_operacao, mensagem = True, 'atualizado', 'Cadastro atualizado.'
 
         if alterado:
             logger.info(f"💾 SALVANDO alterações no banco de clientes...")
@@ -428,7 +369,8 @@ def sincronizar_dados_cliente(nome_cliente, contato, nome_cliente_antigo=None, o
 
                 logger.info(f"✅✅✅ Sincronização de cliente CONCLUÍDA COM SUCESSO: {mensagem}")
 
-                sincronizar_automaticamente(operacao="atualizar_cliente")
+                if enviar_backup:
+                    sincronizar_automaticamente(operacao="atualizar_cliente")
 
                 return True, mensagem, tipo_operacao
             else:
