@@ -253,61 +253,76 @@ def gerar_link_whatsapp(telefone, mensagem):
 # ==============================================================================
 # BADGES E FORMATAÇÃO HTML
 # ==============================================================================
+from icones import svg as _svg
+
+# Selos no padrão do guia visual: cor + ícone + palavra (estilo inline, funciona em
+# qualquer tela). Cores espelham o .streamlit/config.toml.
+_SELO = ("display:inline-flex;align-items:center;gap:6px;border-radius:999px;"
+         "padding:4px 12px 4px 8px;font-weight:800;font-size:0.84rem;white-space:nowrap;line-height:1.4;")
+_MARCA = ("display:inline-flex;align-items:center;gap:4px;font-size:0.8rem;font-weight:800;"
+          "white-space:nowrap;margin-right:8px;vertical-align:middle;")
+_STATUS = {
+    "🔴 Pendente": ("Pendente", "relogio", "#FDE4E8", "#B3263A"),
+    "🟡 Em Produção": ("Em produção", "panela", "#FFF1C6", "#8A5A00"),
+    "✅ Entregue": ("Entregue", "ok", "#E3F5E5", "#1F6A2C"),
+    "🚫 Cancelado": ("Cancelado", "cancelado", "#EEF0F2", "#4B5260"),
+}
+_PAGAMENTO = {
+    "PAGO": ("Pago", "ok", "#E3F5E5", "#1F6A2C"),
+    "NÃO PAGO": ("Não pago", "relogio", "#FDE4E8", "#B3263A"),
+    "METADE": ("Metade", "moeda", "#FFF1C6", "#8A5A00"),
+}
+
+
+def _selo(texto, icone, fundo, tinta):
+    ic = _svg(icone, 17) if icone else ""
+    return f'<span style="{_SELO}background:{fundo};color:{tinta}">{ic}{texto}</span>'
+
+
+def _marca(texto, icone, tinta):
+    return f'<span style="{_MARCA}color:{tinta}">{_svg(icone, 15)}{texto}</span>'
+
+
 def get_status_badge(status):
-    """Retorna badge HTML colorido para status."""
-    cores = {
-        "✅ Entregue": ("#10b981", "#d1fae5"),
-        "🔴 Pendente": ("#ef4444", "#fee2e2"),
-        "🟡 Em Produção": ("#f59e0b", "#fef3c7"),
-        "🚫 Cancelado": ("#6b7280", "#f3f4f6"),
-    }
-    cor_texto, cor_fundo = cores.get(status, ("#6b7280", "#f3f4f6"))
-    return f'<span style="background-color: {cor_fundo}; color: {cor_texto}; padding: 4px 12px; border-radius: 12px; font-size: 0.875rem; font-weight: 600; display: inline-block; border: 1px solid {cor_texto}40;">{status}</span>'
+    """Selo do status do pedido: ícone, cor e palavra."""
+    texto, icone, fundo, tinta = _STATUS.get(status, (safe_html(status), None, "#EEF0F2", "#4B5260"))
+    return _selo(texto, icone, fundo, tinta)
 
 def get_pagamento_badge(pagamento):
-    """Retorna badge HTML colorido para pagamento."""
-    cores = {
-        "PAGO": ("#10b981", "#d1fae5"),
-        "NÃO PAGO": ("#ef4444", "#fee2e2"),
-        "METADE": ("#f59e0b", "#fef3c7"),
-    }
-    cor_texto, cor_fundo = cores.get(pagamento, ("#6b7280", "#f3f4f6"))
-    return f'<span style="background-color: {cor_fundo}; color: {cor_texto}; padding: 4px 12px; border-radius: 12px; font-size: 0.875rem; font-weight: 600; display: inline-block; border: 1px solid {cor_texto}40;">{pagamento}</span>'
+    """Selo do status de pagamento."""
+    texto, icone, fundo, tinta = _PAGAMENTO.get(pagamento, (safe_html(pagamento), None, "#EEF0F2", "#4B5260"))
+    return _selo(texto, icone, fundo, tinta)
+
+def get_saldo_html(pedido):
+    """Quanto falta pagar, já descontada a entrada: verde se quitado, amarelo se
+    parte foi paga, vermelho se nada foi pago. Mesma regra do recibo (financeiro.py)."""
+    from financeiro import resumo_pagamento
+    estilo = "font-weight:800;font-size:0.84rem;white-space:nowrap;color:"
+    if "Cancelado" in str(pedido.get("Status", "")):
+        return f'<small style="{estilo}#6B5A50">Cancelado</small>'
+    _total, recebido, saldo = resumo_pagamento(pedido)
+    if saldo <= 0:
+        return f'<small style="{estilo}#1F6A2C">Pago</small>'
+    cor = "#8A5A00" if recebido > 0 else "#B3263A"
+    return f'<small style="{estilo}{cor}">Falta {formatar_valor_br(saldo)}</small>'
 
 def get_obs_icon(observacoes):
-    """Retorna ícone OBS se houver observações preenchidas."""
+    """Marca discreta quando o pedido tem observações."""
     if observacoes and str(observacoes).strip() and str(observacoes).strip() != "nan":
-        return """
-            <span style="
-                background-color: #dbeafe;
-                color: #1e40af;
-                padding: 2px 8px;
-                border-radius: 8px;
-                font-size: 0.75rem;
-                font-weight: 700;
-                display: inline-block;
-                border: 1px solid #3b82f6;
-            ">📝 OBS</span>
-        """
+        return _marca("Obs.", "nota", "#4B5260")
     return ""
 
 def get_extra_badge(extra):
-    """Retorna badge HTML para pedido extra."""
-    if extra:
-        return '<span style="background-color:#fff7ed;color:#c2410c;padding:2px 7px;border-radius:8px;font-size:0.75rem;font-weight:700;display:inline-block;border:1px solid #f97316;">⚡ Extra</span>'
-    return ""
+    """Marca de pedido extra (lilás)."""
+    return _marca("Extra", "estrela", "#5B3299") if extra else ""
 
 def get_vegano_badge(vegano):
-    """Retorna badge HTML verde para pedido vegano."""
-    if vegano:
-        return '<span style="background-color:#f0fdf4;color:#15803d;padding:2px 7px;border-radius:8px;font-size:0.75rem;font-weight:700;display:inline-block;border:1px solid #22c55e;">🌿 Vegano</span>'
-    return ""
+    """Marca de pedido vegano (verde)."""
+    return _marca("Vegano", "folha", "#1F6A2C") if vegano else ""
 
 def get_delivery_badge(delivery):
-    """Retorna badge HTML azul para pedido com delivery."""
-    if delivery:
-        return '<span style="background-color:#dbeafe;color:#1e40af;padding:2px 7px;border-radius:8px;font-size:0.75rem;font-weight:700;display:inline-block;border:1px solid #3b82f6;">🛵 Delivery</span>'
-    return ""
+    """Marca de pedido com delivery (azul)."""
+    return _marca("Delivery", "moto", "#1756B0") if delivery else ""
 
 def formatar_valor_br(valor):
     """Formata valor para padrão brasileiro."""
@@ -315,14 +330,8 @@ def formatar_valor_br(valor):
     return f"R$ {valor_formatado}"
 
 def get_valor_destaque(valor):
-    """Retorna HTML com valor monetário em destaque."""
-    return f"""
-        <span style="
-            color: #059669;
-            font-weight: 700;
-            font-size: 1.05rem;
-        ">{formatar_valor_br(valor)}</span>
-    """
+    """Valor monetário em destaque."""
+    return f'<span style="font-weight:800;font-size:1.02rem;color:#2A1A12;white-space:nowrap">{formatar_valor_br(valor)}</span>'
 
 def get_whatsapp_link(contato, texto=""):
     """Retorna link HTML clicável para WhatsApp."""

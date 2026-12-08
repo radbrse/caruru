@@ -27,8 +27,9 @@ def test_navegacao_e_busca_literal(tmp_path,monkeypatch):
     assert any('não confirmado' in v.value for v in at.warning)
     at.text_input(key='busca_pedidos_dia').input('[').run()
     assert not at.exception
-    for page in ['Novo Pedido','Gerenciar Tudo','📜 Histórico','🖨️ Relatórios & Recibos','📢 Promoções','👥 Cadastrar Clientes','🛠️ Manutenção']:
-        at.radio(key='menu_navegacao_principal').set_value(page).run()
+    # O menu roteia por chaves fixas (o texto exibido pode trazer a contagem de pedidos).
+    for page in ['novo','gerenciar','hist','rel','promo','cli','man']:
+        at.radio(key='menu_tela').set_value(page).run()
         assert not at.exception, (page,[e.message for e in at.exception])
     import views.manutencao as manutencao
     chamadas=[]

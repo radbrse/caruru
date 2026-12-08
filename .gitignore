@@ -20,8 +20,9 @@ ENV/
 .DS_Store
 Thumbs.db
 
-# Streamlit
-.streamlit/
+# Streamlit: só o tema é versionado; secrets.toml e o resto continuam fora do Git
+.streamlit/*
+!.streamlit/config.toml
 
 # Logs
 *.log

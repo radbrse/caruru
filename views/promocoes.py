@@ -1,4 +1,6 @@
 import streamlit as st
+
+from ui import cabecalho
 import pandas as pd
 import urllib.parse
 
@@ -6,9 +8,9 @@ from utils import limpar_telefone
 
 
 def render():
-    st.title("📢 Marketing & Promoções")
+    cabecalho("Promoções", "Monte a mensagem e envie pelo WhatsApp.")
 
-    st.subheader("1️⃣ Configurar Mensagem")
+    st.subheader("Mensagem")
     c_img, c_txt = st.columns([1, 2])
 
     with c_img:
@@ -30,7 +32,7 @@ Peça já o seu! 😋
         msg = st.text_area("✏️ Texto da Promoção", value=txt_padrao, height=200)
 
     st.divider()
-    st.subheader("2️⃣ Enviar para Clientes")
+    st.subheader("Enviar para clientes")
 
     df_c = st.session_state.clientes
     if df_c.empty:

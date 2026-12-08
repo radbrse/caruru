@@ -87,7 +87,7 @@ def test_lista_de_sem_cadastro_ignora_acentos(tmp_path, monkeypatch):
     at = _app(tmp_path, monkeypatch,
               [_pedido(1, 'Joao Bonfim', hoje), _pedido(2, 'Maria Souza', hoje)], ['João Bonfim'])
     at.run()
-    at.radio(key='menu_navegacao_principal').set_value('👥 Cadastrar Clientes').run()
+    at.radio(key='menu_tela').set_value('cli').run()
     assert not at.exception
     rotulos = [e.label for e in at.expander if 'sem cadastro' in e.label]
     # Só Maria falta; o pedido de "Joao" conta como o cadastro "João".

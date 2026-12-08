@@ -1,4 +1,6 @@
 import streamlit as st
+
+from ui import cabecalho
 import pandas as pd
 
 from config import logger
@@ -68,19 +70,13 @@ def _excluir_cliente(nome):
 # PÁGINA
 # ==============================================================================
 def render():
-    st.title("👥 Gestão de Clientes")
+    cabecalho("Clientes", "Cadastro e contatos da sua base.")
 
     col_form, col_base = st.columns([1.2, 1], gap="large")
 
     # ── Coluna esquerda: formulário de cadastro ──────────────────────────────
     with col_form:
-        st.markdown(
-            "<div style='font-size:1.15rem; font-weight:800; color:#1f2937;'>"
-            "<span style='color:#ea580c;'>●</span> Novo cliente</div>"
-            "<div style='color:#6b7280; font-size:0.85rem; margin-bottom:10px;'>"
-            "Cadastro e contatos da sua base.</div>",
-            unsafe_allow_html=True
-        )
+        st.markdown("### Novo cliente")
         with st.form("cli_form", clear_on_submit=True):
             n = st.text_input("Nome*", placeholder="Ex: João Silva")
             z = st.text_input("WhatsApp", placeholder="79 99999-9999")

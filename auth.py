@@ -34,13 +34,18 @@ def check_password():
     tentativas = st.session_state.get("auth_tentativas", 0)
     bloqueado = tentativas >= MAX_TENTATIVAS
 
-    st.title("🔒 Acesso Restrito")
-
-    if bloqueado:
-        st.error(f"🚫 Muitas tentativas falhas ({tentativas}). Recarregue a página para tentar novamente.")
-        return False
-
-    st.text_input("Digite a senha:", type="password", key="password", on_change=password_entered)
-    if "password_correct" in st.session_state and not st.session_state["password_correct"]:
-        st.error(f"Senha incorreta. ({tentativas}/{MAX_TENTATIVAS} tentativas)")
+    from ui import painel_marca
+    col_marca, col_form = st.columns([1.1, 1], gap="large", vertical_alignment="center")
+    with col_marca:
+        painel_marca()
+    with col_form:
+        st.markdown('<div class="cab"><div><h1>Entrar</h1><p>Acesso da equipe do Cantinho.</p></div></div>',
+                    unsafe_allow_html=True)
+        if bloqueado:
+            st.error(f"Muitas tentativas falhas ({tentativas}). Recarregue a página para tentar novamente.",
+                     icon=":material/block:")
+            return False
+        st.text_input("Senha", type="password", key="password", on_change=password_entered)
+        if "password_correct" in st.session_state and not st.session_state["password_correct"]:
+            st.error(f"Senha incorreta. ({tentativas}/{MAX_TENTATIVAS} tentativas)")
     return False
