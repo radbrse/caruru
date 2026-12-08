@@ -10,6 +10,7 @@ from sheets import sincronizar_automaticamente
 from storage import transacional
 from database import restaurar_conjunto
 from config import carregar_config
+from integridade import nome_busca
 
 
 # ==============================================================================
@@ -149,9 +150,10 @@ def render():
     # ── Coluna direita: base de clientes com avatares + editar/excluir ───────
     with col_base:
         df_cli = st.session_state.clientes
-        cadastrados = set(df_cli['Nome'].str.strip().str.casefold())
+        # Mesma regra do cadastro automático: "Joao" no pedido conta como "João" cadastrado.
+        cadastrados = set(df_cli['Nome'].map(nome_busca))
         pedidos = st.session_state.pedidos
-        faltantes = pedidos[~pedidos.Cliente.str.strip().str.casefold().isin(cadastrados)]
+        faltantes = pedidos[~pedidos.Cliente.map(nome_busca).isin(cadastrados)]
         nomes = sorted({n.strip() for n in faltantes.Cliente if n.strip()})
         if nomes:
             with st.expander(f'Clientes em pedidos sem cadastro ({len(nomes)})'):
@@ -263,7 +265,6 @@ def render():
         df_ord['Nome'] = df_ord['Nome'].fillna("").astype(str)
         df_ord = df_ord.sort_values('Nome', key=lambda s: s.str.lower())
 
-        from integridade import nome_busca
         termo = nome_busca(busca_base or '')
         if termo:
             df_ord = df_ord[df_ord['Nome'].map(nome_busca).str.contains(termo, regex=False, na=False)]

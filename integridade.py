@@ -24,7 +24,10 @@ def data_pedido(valor):
     if isinstance(valor, date):
         return valor
     texto = str(valor).strip()
-    return datetime.strptime(texto, '%d/%m/%Y' if '/' in texto else '%Y-%m-%d').date()
+    try:
+        return datetime.strptime(texto, '%d/%m/%Y' if '/' in texto else '%Y-%m-%d').date()
+    except ValueError:
+        raise ValueError(f"data inválida: '{texto}'" if texto else 'data ausente') from None
 
 
 def validar_pedidos(df):

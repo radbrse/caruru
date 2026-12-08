@@ -328,7 +328,8 @@ def carregar_clientes():
 
     except Exception as e:
         logger.error(f"Erro ao carregar clientes: {e}", exc_info=True)
-        raise RuntimeError("Falha ao ler clientes; gravação interrompida para preservar os dados.") from e
+        # O motivo (ex.: "Linha 2: data ausente") vai na mensagem: é o que a tela mostra.
+        raise RuntimeError(f"Falha ao ler clientes ({e}); gravação interrompida para preservar os dados.") from e
 
 @transacional
 def carregar_pedidos():
@@ -397,7 +398,8 @@ def carregar_pedidos():
 
     except Exception as e:
         logger.error(f"Erro ao carregar pedidos: {e}", exc_info=True)
-        raise RuntimeError("Falha ao ler pedidos; gravação interrompida para preservar os dados.") from e
+        # O motivo (ex.: "Linha 2: data ausente") vai na mensagem: é o que a tela mostra.
+        raise RuntimeError(f"Falha ao ler pedidos ({e}); gravação interrompida para preservar os dados.") from e
 
 @transacional
 def salvar_pedidos(df, *, substituir=False):
