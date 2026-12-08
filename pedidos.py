@@ -325,7 +325,7 @@ def sincronizar_dados_cliente(nome_cliente, contato, nome_cliente_antigo=None, o
 
         df_clientes = carregar_clientes().copy()
         from config import ARQUIVO_CLIENTES
-        from integridade import precisa_recuperar
+        from integridade import precisa_recuperar, nome_busca
         if precisa_recuperar(ARQUIVO_CLIENTES, df_clientes):
             return False, 'Base de clientes incompleta. Abra uma nova sessão para recuperá-la.', 'erro'
         revisao_clientes = df_clientes.attrs.copy()
@@ -338,10 +338,15 @@ def sincronizar_dados_cliente(nome_cliente, contato, nome_cliente_antigo=None, o
         tipo_operacao = "sem_alteracao"
         mensagem = ""
 
-        nomes = df_clientes['Nome'].str.strip().str.casefold()
-        encontrados = df_clientes[nomes == nome_cliente.casefold()]
+        # Ignora maiúsculas e acentos ("Joao" encontra "João"), como a busca de clientes.
+        nomes = df_clientes['Nome'].map(nome_busca)
+        encontrados = df_clientes[nomes == nome_busca(nome_cliente)]
         if len(encontrados) > 1:
-            return False, 'Há cadastros com o mesmo nome. Revise a base de clientes.', 'erro'
+            # Base com grafias que só diferem no acento: vale o cadastro idêntico, se houver um só.
+            exatos = encontrados[encontrados['Nome'].str.strip().str.casefold() == nome_cliente.casefold()]
+            if len(exatos) != 1:
+                return False, 'Há cadastros com o mesmo nome. Revise a base de clientes.', 'erro'
+            encontrados = exatos
         if encontrados.empty:
             novo = dict(Nome=nome_cliente, Contato=contato_limpo, Observacoes=observacoes or '')
             df_clientes = pd.concat([df_clientes, pd.DataFrame([novo])], ignore_index=True)
