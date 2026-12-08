@@ -22,6 +22,7 @@ CORES = {
     'azul': ('#E1ECFD', '#1756B0'),
     'violeta': ('#EFE7FB', '#5B3299'),
     'cinza': ('#EEF0F2', '#4B5260'),
+    'neutro': ('#F3E9E0', '#6B5A50'),
 }
 
 _CSS = """
@@ -68,10 +69,19 @@ section[data-testid="stSidebar"]{background:linear-gradient(180deg,#C94308 0%,#A
 .valor small{font-size:13.5px;font-weight:800;white-space:nowrap}
 .feito{color:#6B5A50;font-size:13.5px;font-weight:700}
 [class*="st-key-linha_"][class*="_feito"]{opacity:.55}
-.login-marca{background:linear-gradient(160deg,#C94308,#A13506);color:#fff;border-radius:20px;padding:32px;display:flex;flex-direction:column;gap:6px}
-.login-marca h1{font-family:"Alfa Slab One",Rockwell,Georgia,serif;font-weight:400;font-size:clamp(28px,3.4vw,40px);line-height:1.05;color:#fff;margin:14px 0 0;padding:0}
-.login-marca p{margin:0;font-size:18px;font-weight:700;color:#fff}
-.login-marca svg{width:100%;max-width:420px;height:auto;margin-top:18px}
+.cli-av{width:40px;height:40px;border-radius:50%;background:#FFE9DC;color:#A93A08;font-weight:800;display:grid;place-items:center;font-size:1rem}
+.cli-nome{font-weight:700;color:#2A1A12;font-size:.95rem;line-height:1.25;overflow-wrap:anywhere}
+.cli-tel{color:#6B5A50;font-size:.84rem;line-height:1.3;font-variant-numeric:tabular-nums}
+.cli-total{font-family:"Nunito",sans-serif;font-size:1rem;color:#6B5A50;font-weight:700;margin-left:4px}
+[class*="st-key-clirow_"]{border-top:1px solid #F1E6DD;padding-top:.3rem}
+[class*="st-key-clirow_"] button{min-height:40px;min-width:40px}
+.st-key-login_card{background:#fff;border:1px solid #E6D6C9;border-radius:24px;overflow:hidden;padding:0 1.5rem 1.4rem;margin-top:3vh;box-shadow:0 20px 44px -30px rgba(42,26,18,.5)}
+.login-topo{margin:0 -1.5rem;background:linear-gradient(180deg,#FFE9DC 0%,#FFF8F3 100%);text-align:center;padding:28px 20px 2px;display:flex;flex-direction:column;align-items:center}
+.login-topo h1{font-family:"Alfa Slab One",Rockwell,Georgia,serif;font-weight:400;color:#C94308;font-size:clamp(26px,6vw,34px);line-height:1.05;margin:14px 0 0;padding:0}
+.login-topo p{margin:6px 0 0;color:#6B5A50;font-weight:700;font-size:16px}
+.login-topo svg{width:100%;max-width:300px;height:auto;margin-top:4px}
+.login-acesso{text-align:center;color:#2A1A12;font-weight:800;font-size:17px;margin:.9rem 0 0}
+.login-dica{text-align:center;color:#6B5A50;font-size:13.5px;margin:0}
 @media (max-width:640px){
   [class*="st-key-linha_"] [data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:.35rem .75rem}
   [class*="st-key-linha_"] [data-testid="stColumn"]{width:auto!important;flex:1 1 auto!important;min-width:0!important}
@@ -80,8 +90,11 @@ section[data-testid="stSidebar"]{background:linear-gradient(180deg,#C94308 0%,#A
   .cli .meta{display:block}
   .valor{text-align:left}
   .valor b{display:inline;margin-right:8px}
-  .login-marca{padding:22px}
-  .login-marca svg{display:none}
+  [class*="st-key-clirow_"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap!important;gap:.5rem!important;align-items:center!important}
+  [class*="st-key-clirow_"] [data-testid="stColumn"]{width:auto!important;min-width:0!important;flex:0 0 auto!important}
+  [class*="st-key-clirow_"] [data-testid="stColumn"]:has(.cli-nome){flex:1 1 auto!important}
+  .st-key-login_card{padding:0 1.1rem 1.2rem;margin-top:0}
+  .login-topo{margin:0 -1.1rem}
   .st-key-cab_tabela{display:none}
   .st-key-kpis [data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:.6rem}
   .st-key-kpis [data-testid="stColumn"]{flex:1 1 calc(50% - .6rem)!important;width:calc(50% - .6rem)!important;min-width:calc(50% - .6rem)!important}
@@ -143,26 +156,29 @@ def cartao(icone, cor, valor, rotulo, sub='', cor_sub='cinza'):
             f'<div><b>{valor}</b><span>{rotulo}</span>{linha}</div></div>')
 
 
-_ALGUIDAR = """
-<svg viewBox="0 0 420 210" role="img" aria-label="Alguidar de caruru com camarões e quiabo">
+_CARURU = """<svg viewBox="0 0 320 210" role="img" aria-label="Alguidar de caruru com camarões, quiabo e vapor">
 <defs>
-<radialGradient id="caldo" cx="45%" cy="40%" r="70%"><stop offset="0" stop-color="#F0782B"/><stop offset="1" stop-color="#B8380E"/></radialGradient>
-<linearGradient id="barro" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9A5230"/><stop offset="1" stop-color="#6E3418"/></linearGradient>
-<g id="quiabo"><circle r="9" fill="#4F8A2B"/><circle r="5.5" fill="#B9D27A"/><circle r="1.8" fill="#4F8A2B"/></g>
-<g id="camarao"><path d="M0 0c10-14 32-14 40 2 4 9-1 19-11 20" fill="none" stroke="#FF9F7A" stroke-width="11" stroke-linecap="round"/><path d="M0 0c10-14 32-14 40 2" fill="none" stroke="#FFD2BE" stroke-width="3" stroke-linecap="round"/><path d="M29 22l-6 9 11-3z" fill="#FF9F7A"/></g>
+<linearGradient id="cx-barro" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#A9582F"/><stop offset="1" stop-color="#6B2E14"/></linearGradient>
+<radialGradient id="cx-caldo" cx="42%" cy="38%" r="75%"><stop offset="0" stop-color="#F58A3C"/><stop offset=".6" stop-color="#D9531A"/><stop offset="1" stop-color="#A93A0B"/></radialGradient>
+<g id="cx-quiabo"><circle r="8" fill="#4E8C2A"/><circle r="5.8" fill="#D2E59B"/><g fill="#6FA23B"><circle cx="0" cy="-3.2" r="1.3"/><circle cx="3" cy="-1" r="1.3"/><circle cx="1.9" cy="2.6" r="1.3"/><circle cx="-1.9" cy="2.6" r="1.3"/><circle cx="-3" cy="-1" r="1.3"/></g></g>
+<g id="cx-camarao"><path d="M0 0c8-13 30-15 38 0 4 8 0 17-9 19" fill="none" stroke="#F47C54" stroke-width="10" stroke-linecap="round"/><path d="M8-6l2 8M17-9l1 9M26-8l-1 9M33-4l-3 8" stroke="#FFC7B0" stroke-width="1.6" stroke-linecap="round"/><path d="M27 18l-8 7 12-1z" fill="#F47C54"/><circle cx="2" cy="-1" r="1.6" fill="#5A2111"/></g>
 </defs>
-<ellipse cx="210" cy="196" rx="170" ry="12" fill="#000" opacity=".18"/>
-<path d="M40 92h340c-6 62-70 104-170 104S46 154 40 92z" fill="url(#barro)"/>
-<ellipse cx="210" cy="92" rx="172" ry="34" fill="#A65B33"/>
-<ellipse cx="210" cy="92" rx="156" ry="26" fill="url(#caldo)"/>
-<use href="#quiabo" x="120" y="88"/><use href="#quiabo" x="182" y="104"/><use href="#quiabo" x="262" y="84"/><use href="#quiabo" x="300" y="100"/><use href="#quiabo" x="150" y="106"/>
-<use href="#camarao" x="128" y="72"/><use href="#camarao" x="206" y="66"/><use href="#camarao" x="262" y="92" transform="rotate(-12 262 92)"/>
-<g fill="#3F7A25"><ellipse cx="236" cy="82" rx="8" ry="4" transform="rotate(-30 236 82)"/><ellipse cx="246" cy="78" rx="7" ry="3.5" transform="rotate(25 246 78)"/><ellipse cx="174" cy="96" rx="7" ry="3.5" transform="rotate(-15 174 96)"/></g>
-</svg>
-"""
+<g fill="none" stroke="#E7A985" stroke-width="3.5" stroke-linecap="round" opacity=".85"><path d="M118 62c-9-9 9-15 0-25s9-15 0-25"/><path d="M160 56c-9-9 9-15 0-25s9-15 0-25"/><path d="M202 62c-9-9 9-15 0-25s9-15 0-25"/></g>
+<ellipse cx="160" cy="199" rx="118" ry="9" fill="#5A2111" opacity=".16"/>
+<path d="M24 100h272c-5 56-56 96-136 96S29 156 24 100z" fill="url(#cx-barro)"/>
+<path d="M50 140c22 30 60 44 110 44" fill="none" stroke="#C47447" stroke-width="3" stroke-linecap="round" opacity=".5"/>
+<ellipse cx="160" cy="100" rx="138" ry="28" fill="#C77A4D"/>
+<ellipse cx="160" cy="101" rx="126" ry="21" fill="#7E3A1A"/>
+<ellipse cx="160" cy="104" rx="120" ry="17" fill="url(#cx-caldo)"/>
+<ellipse cx="128" cy="98" rx="38" ry="3.5" fill="#fff" opacity=".22"/>
+<use href="#cx-quiabo" transform="translate(84 106) scale(1 .6)"/><use href="#cx-quiabo" transform="translate(150 113) scale(1 .6)"/><use href="#cx-quiabo" transform="translate(212 108) scale(1 .6)"/><use href="#cx-quiabo" transform="translate(250 104) scale(1 .6)"/><use href="#cx-quiabo" transform="translate(126 99) scale(.8 .5)"/>
+<use href="#cx-camarao" transform="translate(98 96) scale(.9)"/><use href="#cx-camarao" transform="translate(162 89)"/><use href="#cx-camarao" transform="translate(222 98) rotate(-10) scale(.85)"/>
+<g fill="#3F7A25"><ellipse cx="204" cy="95" rx="7" ry="3.2" transform="rotate(-28 204 95)"/><ellipse cx="212" cy="91" rx="6" ry="3" transform="rotate(22 212 91)"/><ellipse cx="140" cy="110" rx="6" ry="3" transform="rotate(-12 140 110)"/></g>
+<path d="M30 104c18 14 70 22 130 22s112-8 130-22" fill="none" stroke="#E0A07A" stroke-width="2.5" stroke-linecap="round" opacity=".7"/>
+</svg>"""
 
 
-def painel_marca():
-    """Painel da tela de entrada: logo, nome, slogan e o alguidar de caruru."""
-    st.markdown(f'<div class="login-marca">{logo_html(96)}<h1>Cantinho do Caruru</h1>'
-                f'<p>Sabor que conecta!</p>{_ALGUIDAR}</div>', unsafe_allow_html=True)
+def topo_entrada():
+    """Topo da tela de senha: logo, nome, slogan e a ilustração de caruru."""
+    st.markdown(f'<div class="login-topo">{logo_html(88)}<h1>Cantinho do Caruru</h1>'
+                f'<p>Sabor que conecta!</p>{_CARURU}</div>', unsafe_allow_html=True)

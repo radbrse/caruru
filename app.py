@@ -1,6 +1,6 @@
 """
 Sistema de Gestão de Pedidos - Cantinho do Caruru
-Versão 21.3 - Novo visual (tema, lateral dendê, cartões e selos)
+Versão 21.4 - Novo visual (tema, lateral dendê, cartões, selos e entrada)
 
 Módulos:
   config.py    - Constantes, logger, configurações

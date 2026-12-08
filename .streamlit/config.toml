@@ -1,6 +1,7 @@
-# Tema do Cantinho do Caruru. Cores do guia visual: cada cor tem um único significado.
-# Vermelho = pendente/devendo, amarelo = em andamento/parcial, verde = concluído/pago,
-# azul = informação/delivery, violeta = pedido extra, laranja = marca e ação principal.
+# Tema do Cantinho do Caruru. Cada cor tem um único significado (cor = estado ou dinheiro):
+# azul = aguardando/informação, amarelo = em andamento/parcial, verde = concluído/pago,
+# vermelho = devendo/erro, cinza = cancelado, laranja = marca e ação principal.
+# Características do pedido (Delivery, Vegano, Extra) são neutras e se distinguem pelo ícone.
 
 [theme]
 base = "light"

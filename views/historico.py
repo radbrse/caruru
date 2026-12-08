@@ -183,11 +183,11 @@ def render():
                 kg_bobo = int(df_entregues['Bobo'].sum())
                 kg_total = kg_caruru + kg_bobo
                 st.markdown(
-                    f"""<div style='padding:8px 14px; background:#fff7ed; border:1px solid #fdba74;
-                    border-radius:10px; text-align:center; line-height:1.3;'>
-                    <span style='font-size:0.8rem; color:#9a3412; font-weight:600;'>⚖️ KG vendidos</span><br>
-                    <span style='font-size:1.15rem; color:#c2410c; font-weight:800;'>{kg_total} kg</span>
-                    <span style='font-size:0.8rem; color:#9a3412;'>&nbsp;(🥘 {kg_caruru} · 🦐 {kg_bobo})</span>
+                    f"""<div style='padding:8px 14px; background:#F3E9E0; border:1px solid #E6D6C9;
+                    border-radius:12px; text-align:center; line-height:1.3;'>
+                    <span style='font-size:0.8rem; color:#6B5A50; font-weight:700;'>KG vendidos</span><br>
+                    <span style='font-size:1.15rem; color:#2A1A12; font-weight:800;'>{kg_total} kg</span>
+                    <span style='font-size:0.8rem; color:#6B5A50;'>&nbsp;({kg_caruru} de caruru, {kg_bobo} de bobó)</span>
                     </div>""",
                     unsafe_allow_html=True
                 )
@@ -278,12 +278,12 @@ def render():
                 with col0:
                     st.checkbox("", key=f"sel_hist_{pedido['ID_Pedido']}", label_visibility="collapsed")
                 with col1:
-                    st.markdown(f"<div style='font-size:1.05rem; font-weight:700; color:#1f2937;'>#{int(pedido['ID_Pedido'])}</div>", unsafe_allow_html=True)
+                    st.markdown(f"<div style='font-size:1.05rem; font-weight:700; color:#2A1A12;'>#{int(pedido['ID_Pedido'])}</div>", unsafe_allow_html=True)
                 with col2:
                     extra_tag = f" {get_extra_badge(pedido.get('Extra', False))}" if pedido.get('Extra', False) else ""
                     vegano_tag = f" {get_vegano_badge(pedido.get('Vegano', False))}" if pedido.get('Vegano', False) else ""
                     delivery_tag = f" {get_delivery_badge(pedido.get('Delivery', False))}" if pedido.get('Delivery', False) else ""
-                    st.markdown(f"<div style='font-size:0.9rem; font-weight:700; color:#374151;'>👤 {safe_html(pedido['Cliente'])}{extra_tag}{vegano_tag}{delivery_tag}</div>", unsafe_allow_html=True)
+                    st.markdown(f"<div style='font-size:0.9rem; font-weight:700; color:#2A1A12;'>👤 {safe_html(pedido['Cliente'])}{extra_tag}{vegano_tag}{delivery_tag}</div>", unsafe_allow_html=True)
                 with col3:
                     data_str = pedido['Data'].strftime('%d/%m/%Y') if (hasattr(pedido['Data'], 'strftime') and pd.notna(pedido['Data'])) else str(pedido['Data'])
                     hora_str = pedido['Hora'].strftime('%H:%M') if (hasattr(pedido['Hora'], 'strftime') and pd.notna(pedido['Hora'])) else str(pedido['Hora'])
@@ -291,9 +291,9 @@ def render():
                     hora_entrega = pedido.get('Hora_Entrega', None)
                     if hora_entrega and pd.notna(hora_entrega):
                         hora_entrega_str = hora_entrega.strftime('%H:%M') if hasattr(hora_entrega, 'strftime') else str(hora_entrega)
-                        st.markdown(f"<div style='font-size:0.9rem; font-weight:700; color:#374151;'>📅 {data_str}<br>⏰ {hora_str}<br>✅ {hora_entrega_str}</div>", unsafe_allow_html=True)
+                        st.markdown(f"<div style='font-size:0.9rem; font-weight:700; color:#2A1A12;'>📅 {data_str}<br>⏰ {hora_str}<br>✅ {hora_entrega_str}</div>", unsafe_allow_html=True)
                     else:
-                        st.markdown(f"<div style='font-size:0.9rem; font-weight:700; color:#374151;'>📅 {data_str}<br>⏰ {hora_str}</div>", unsafe_allow_html=True)
+                        st.markdown(f"<div style='font-size:0.9rem; font-weight:700; color:#2A1A12;'>📅 {data_str}<br>⏰ {hora_str}</div>", unsafe_allow_html=True)
                 with col4:
                     st.markdown(get_valor_destaque(pedido['Valor']), unsafe_allow_html=True)
                 with col5:

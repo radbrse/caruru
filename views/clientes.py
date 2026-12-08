@@ -4,7 +4,7 @@ from ui import cabecalho
 import pandas as pd
 
 from config import logger
-from utils import limpar_telefone, formatar_valor_br, validar_telefone, safe_html
+from utils import limpar_telefone, formatar_telefone, formatar_valor_br, validar_telefone, safe_html
 from database import salvar_clientes, carregar_clientes, salvar_pedidos, carregar_pedidos, registrar_alteracao
 from pedidos import sincronizar_dados_cliente, sincronizar_contatos_pedidos
 from pdf import gerar_lista_clientes_pdf
@@ -162,28 +162,7 @@ def render():
                         st.rerun()
                     st.error(mensagem)
         total = len(df_cli) if df_cli is not None else 0
-        st.markdown(
-            f"<div style='font-size:1.05rem; font-weight:800; color:#1f2937; margin-bottom:6px;'>"
-            f"Base de clientes <span style='color:#9ca3af; font-weight:600;'>· {total}</span></div>",
-            unsafe_allow_html=True
-        )
-
-        # Estilos dos avatares/linha
-        st.markdown(
-            """
-            <style>
-            .cli-av {
-                width: 38px; height: 38px; border-radius: 50%;
-                background: #fde4d3; color: #c2410c; font-weight: 800;
-                display: flex; align-items: center; justify-content: center;
-                font-size: 0.95rem; margin-top: 2px;
-            }
-            .cli-nome { font-weight: 700; color: #374151; font-size: 0.92rem; line-height: 1.2; }
-            .cli-tel { color: #9ca3af; font-size: 0.78rem; line-height: 1.2; }
-            </style>
-            """,
-            unsafe_allow_html=True
-        )
+        st.markdown(f"### Base de clientes <span class='cli-total'>{total}</span>", unsafe_allow_html=True)
 
         if total == 0:
             st.info("Nenhum cliente cadastrado ainda.")
@@ -191,7 +170,7 @@ def render():
 
         busca_base = st.text_input(
             "Buscar cliente", key="busca_base_clientes",
-            placeholder="🔎 Buscar cliente...", label_visibility="collapsed"
+            placeholder="Buscar cliente (acentos não importam)", label_visibility="collapsed"
         )
 
         # ── Painel inline de EDIÇÃO ──────────────────────────────────────────
@@ -203,14 +182,14 @@ def render():
             else:
                 row = m.iloc[0]
                 with st.container(border=True):
-                    st.markdown(f"**✏️ Editar — {safe_html(str(nome_ed))}**")
+                    st.markdown(f"**Editar {safe_html(str(nome_ed))}**")
                     with st.form("form_edit_cli_inline"):
                         e_nome = st.text_input("Nome*", value=str(row['Nome']))
                         e_tel = st.text_input("WhatsApp", value=str(row['Contato']) if pd.notna(row['Contato']) else "")
                         e_obs = st.text_area("Observações", value=str(row.get('Observacoes', '')) if pd.notna(row.get('Observacoes', '')) else "")
                         c_sv, c_cc = st.columns(2)
                         with c_sv:
-                            salvar_ed = st.form_submit_button("💾 Salvar", type="primary", use_container_width=True)
+                            salvar_ed = st.form_submit_button("Salvar", icon=":material/save:", type="primary", use_container_width=True)
                         with c_cc:
                             cancelar_ed = st.form_submit_button("Cancelar", use_container_width=True)
 
@@ -243,7 +222,7 @@ def render():
                     st.markdown(f"Excluir **{safe_html(str(nome_ex))}**? Esta ação não pode ser desfeita.")
                     c_ok, c_no = st.columns(2)
                     with c_ok:
-                        if st.button("🗑️ Sim, excluir", key="conf_excl_cli", type="primary", use_container_width=True):
+                        if st.button("Sim, excluir", icon=":material/delete:", key="conf_excl_cli", type="primary", use_container_width=True):
                             ok, msg = _excluir_cliente(nome_ex)
                             if ok:
                                 st.session_state.pop('cli_excluindo', None)
@@ -256,7 +235,7 @@ def render():
                             st.session_state.pop('cli_excluindo', None)
                             st.rerun()
 
-        # ── Lista de clientes (avatar + nome/telefone + ✏️ + 🗑️) ─────────────
+        # ── Lista de clientes: avatar, nome/telefone, editar e excluir numa linha ──
         df_ord = df_cli.copy()
         df_ord['Nome'] = df_ord['Nome'].fillna("").astype(str)
         df_ord = df_ord.sort_values('Nome', key=lambda s: s.str.lower())
@@ -281,22 +260,20 @@ def render():
             inicial = nome[:1].upper() if nome else "?"
             tel = limpar_telefone(c.get('Contato', ''))
 
-            rc_av, rc_info, rc_e, rc_d = st.columns([0.55, 3.2, 0.7, 0.7])
-            with rc_av:
-                st.markdown(f"<div class='cli-av'>{safe_html(inicial)}</div>", unsafe_allow_html=True)
-            with rc_info:
-                tel_html = f"<div class='cli-tel'>{safe_html(tel)}</div>" if tel else ""
-                st.markdown(f"<div class='cli-nome'>{safe_html(nome)}</div>{tel_html}", unsafe_allow_html=True)
-            with rc_e:
-                if st.button("✏️", key=f"edit_cli_{i}", help="Editar cliente"):
+            # Container com chave: no celular a linha não empilha (CSS em ui.py).
+            with st.container(key=f"clirow_{i}"):
+                rc_av, rc_info, rc_e, rc_d = st.columns([0.5, 3.2, 0.45, 0.45], vertical_alignment="center", gap="small")
+                rc_av.markdown(f"<div class='cli-av'>{safe_html(inicial)}</div>", unsafe_allow_html=True)
+                tel_html = f"<div class='cli-tel'>{safe_html(formatar_telefone(tel))}</div>" if tel else ""
+                rc_info.markdown(f"<div class='cli-nome'>{safe_html(nome)}</div>{tel_html}", unsafe_allow_html=True)
+                if rc_e.button("", icon=":material/edit:", key=f"edit_cli_{i}", help="Editar cliente", type="tertiary"):
                     st.session_state['cli_editando'] = nome
                     st.session_state.pop('cli_excluindo', None)
                     st.rerun()
-            with rc_d:
-                if st.button("🗑️", key=f"del_cli_{i}", help="Excluir cliente"):
+                if rc_d.button("", icon=":material/delete:", key=f"del_cli_{i}", help="Excluir cliente", type="tertiary"):
                     st.session_state['cli_excluindo'] = nome
                     st.session_state.pop('cli_editando', None)
                     st.rerun()
 
         if restantes > 0:
-            st.caption(f"➕ Mais {restantes} cliente(s). Use a busca acima para encontrá-los.")
+            st.caption(f"Mais {restantes} cliente(s). Use a busca acima para encontrá-los.")
