@@ -1,4 +1,6 @@
 import streamlit as st
+
+from ui import cabecalho
 import pandas as pd
 from datetime import date, time, timedelta
 
@@ -9,7 +11,7 @@ from database import carregar_pedidos, carregar_clientes
 
 
 def render():
-    st.title("📝 Novo Pedido")
+    cabecalho("Novo pedido", "Cliente, itens e pagamento. A data é confirmada antes de salvar.")
     if 'cliente_pendente' in st.session_state:
         nome, contato = st.session_state['cliente_pendente']
         st.warning(f'Pedido já salvo. Falta concluir o cadastro de {nome}.')
@@ -76,7 +78,7 @@ def render():
 
     lista_clientes = ["-- Selecione --"] + clis
 
-    st.markdown("### 1️⃣ Cliente")
+    st.markdown("### Cliente")
 
     col_cliente, col_novo = st.columns([4, 1])
     with col_novo:
@@ -119,7 +121,7 @@ def render():
     else:
         st.success(f"📱 Contato encontrado: **{contato_cliente}**" if contato_cliente else "⚠️ Cliente sem telefone cadastrado")
 
-    st.markdown("### 2️⃣ Dados do Pedido")
+    st.markdown("### Dados do pedido")
 
     # Auto-preenche o WhatsApp quando o cliente selecionado muda (antes do form instanciar o widget).
     # Usa a chave versionada para que o pré-preenchimento funcione independente da versão do form.
@@ -153,7 +155,7 @@ def render():
         with c3:
             h_ent = st.time_input("⏰ Hora Retirada", value=time(12, 0), help="Horário que o cliente vai retirar o pedido", key=f"np_hora_{_v}")
 
-        st.markdown("### 3️⃣ Itens do Pedido")
+        st.markdown("### Itens do pedido")
         c3, c4, c5 = st.columns(3)
         with c3:
             qc = st.number_input("🥘 Caruru (qtd)", min_value=0, max_value=999, step=1, value=0, key=f"np_caruru_{_v}")
@@ -230,7 +232,7 @@ def render():
 
     # Mostrar valor estimado fora do form (para referência)
     st.divider()
-    st.markdown("### 💰 Calculadora de Valor")
+    st.markdown("### Calculadora de valor")
     calc_c1, calc_c2, calc_c3, calc_c4 = st.columns(4)
     with calc_c1:
         calc_car = st.number_input("Caruru", min_value=0, max_value=999, step=1, value=0, key="calc_car")

@@ -1,4 +1,6 @@
 import streamlit as st
+
+from ui import cabecalho
 import pandas as pd
 from datetime import time
 
@@ -21,7 +23,7 @@ from utils import (
 
 
 def render():
-    st.title("📜 Histórico de Pedidos Entregues")
+    cabecalho("Histórico", "Pedidos entregues no período escolhido.")
 
     df = st.session_state.pedidos
 
@@ -141,7 +143,7 @@ def render():
                 st.session_state[f"sel_hist_{id_}"] = False
 
         # ── Métricas (refletem filtro de data + tipo) ─────────────────────────
-        st.markdown("### 📊 Resumo")
+        st.markdown("### Resumo")
         col_m1, col_m2, col_m3, col_m4, col_m5, col_m6, col_m7 = st.columns([1, 1, 1, 1.6, 1, 1, 1.4])
         with col_m1:
             st.metric("📦 Entregas", len(df_entregues))
@@ -255,7 +257,7 @@ def render():
                         st.rerun()
 
         st.divider()
-        st.subheader("📋 Pedidos Entregues")
+        st.subheader("Pedidos entregues")
 
         # Lista de pedidos entregues
         linha_num = 0

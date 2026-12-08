@@ -1,6 +1,6 @@
 """
 Sistema de Gestão de Pedidos - Cantinho do Caruru
-Versão 21.2 - Recuperação verificada e proteção dos cadastros
+Versão 21.3 - Novo visual (tema, lateral dendê, cartões e selos)
 
 Módulos:
   config.py    - Constantes, logger, configurações
@@ -18,6 +18,10 @@ import streamlit as st
 
 # --- CONFIGURAÇÃO DA PÁGINA (deve ser primeiro comando Streamlit) ---
 st.set_page_config(page_title="Cantinho do Caruru", page_icon="🦐", layout="wide")
+
+# --- VISUAL (antes do login, para a tela de entrada já sair no padrão) ---
+from ui import aplicar_estilo, marca_lateral
+aplicar_estilo()
 
 # --- LOGIN ---
 from auth import check_password
@@ -110,111 +114,56 @@ if st.session_state.get('resumo_recuperacao'):
 # ==============================================================================
 # SIDEBAR
 # ==============================================================================
+import importlib
+
+# Chave fixa -> (ícone, rótulo, módulo). O roteamento compara as chaves, então o
+# texto do menu pode mudar (ex.: a contagem de pedidos) sem quebrar a navegação.
+TELAS = {
+    "dia": (":material/calendar_month:", "Pedidos do dia", "views.pedidos_dia"),
+    "novo": (":material/add_circle:", "Novo pedido", "views.novo_pedido"),
+    "gerenciar": (":material/list_alt:", "Gerenciar tudo", "views.gerenciar"),
+    "hist": (":material/history:", "Histórico", "views.historico"),
+    "cli": (":material/group:", "Clientes", "views.clientes"),
+    "promo": (":material/campaign:", "Promoções", "views.promocoes"),
+    "rel": (":material/bar_chart:", "Relatórios e recibos", "views.relatorios"),
+    "man": (":material/settings:", "Manutenção", "views.manutencao"),
+}
+
+_hoje = st.session_state.pedidos[st.session_state.pedidos['Data'] == hoje_brasil()]
+a_entregar_hoje = int((~_hoje['Status'].str.contains("Entregue|Cancelado", na=False)).sum())
+
+
+def _rotulo_menu(chave):
+    icone, nome, _ = TELAS[chave]
+    if chave == "dia" and a_entregar_hoje:
+        return f"{icone} {nome} :orange-badge[{a_entregar_hoje}]"
+    return f"{icone} {nome}"
+
+
 with st.sidebar:
-    # Destaque visual do item de menu selecionado ("acende" em laranja).
-    # Apenas CSS — não altera o roteamento. Degrada graciosamente em
-    # navegadores sem suporte a :has() (o menu só não fica destacado).
-    st.markdown(
-        """
-        <style>
-        section[data-testid="stSidebar"] div[role="radiogroup"] { gap: 2px; }
-        section[data-testid="stSidebar"] div[role="radiogroup"] > label {
-            display: flex; align-items: center; width: 100%;
-            padding: 9px 14px; margin: 1px 0; border-radius: 10px;
-            cursor: pointer; transition: background .15s ease, box-shadow .15s ease;
-        }
-        section[data-testid="stSidebar"] div[role="radiogroup"] > label:hover {
-            background: #fff1e8;
-        }
-        section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) {
-            background: linear-gradient(135deg, #ff9a56 0%, #ff6b35 100%);
-            box-shadow: 0 2px 10px rgba(255, 107, 53, 0.35);
-        }
-        section[data-testid="stSidebar"] div[role="radiogroup"] > label:has(input:checked) p {
-            color: #ffffff !important; font-weight: 700;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+    marca_lateral()
 
-    # Relógio em tempo real
-    import streamlit.components.v1 as components
-    components.html(
-        """
-        <div style="text-align: center; padding: 10px; background: linear-gradient(135deg, #ff9a56 0%, #ff6b35 100%); border-radius: 10px; margin-bottom: 15px;">
-            <p id="clock" style="font-size: 24px; font-weight: bold; color: white; margin: 0; font-family: 'Courier New', monospace;"></p>
-            <p id="date" style="font-size: 12px; color: #f0f0f0; margin: 5px 0 0 0;"></p>
-        </div>
-        <script>
-            function updateClock() {
-                const now = new Date();
-                const hours = String(now.getHours()).padStart(2, '0');
-                const minutes = String(now.getMinutes()).padStart(2, '0');
-                const seconds = String(now.getSeconds()).padStart(2, '0');
-                document.getElementById('clock').textContent = hours + ':' + minutes + ':' + seconds;
+    # Sessões abertas antes desta versão guardavam o texto antigo do menu.
+    if st.session_state.get("menu_tela") not in TELAS:
+        st.session_state.pop("menu_tela", None)
+    tela = st.radio("Navegação", list(TELAS), format_func=_rotulo_menu,
+                    key="menu_tela", label_visibility="collapsed", width="stretch")
 
-                const days = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
-                const months = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-                const dayName = days[now.getDay()];
-                const day = String(now.getDate()).padStart(2, '0');
-                const month = months[now.getMonth()];
-                const year = now.getFullYear();
-                document.getElementById('date').textContent = dayName + ', ' + day + ' ' + month + ' ' + year;
-            }
-            updateClock();
-            setInterval(updateClock, 1000);
-        </script>
-        """,
-        height=90
-    )
-
-    if os.path.exists("logo.png"):
-        st.image("logo.png", width=250)
-    else:
-        st.title("🦐 Cantinho do Caruru")
+    st.divider()
 
     # 🛡️ INDICADOR DE PROTEÇÃO (sempre visível)
-    st.divider()
     from storage import estado_backup
+    _ICONE_BACKUP = {"success": ":material/cloud_done:", "warning": ":material/cloud_sync:",
+                     "error": ":material/cloud_off:"}
     nivel_backup, mensagem_backup = estado_backup(st.session_state.get('sync_automatico_habilitado', True))
-    getattr(st, nivel_backup)(mensagem_backup)
-
-    st.divider()
-    menu = st.radio(
-        "Navegação",
-        [
-            "📅 Pedidos do Dia",
-            "Novo Pedido",
-            "Gerenciar Tudo",
-            "📜 Histórico",
-            "🖨️ Relatórios & Recibos",
-            "📢 Promoções",
-            "👥 Cadastrar Clientes",
-            "🛠️ Manutenção"
-        ],
-        key="menu_navegacao_principal"
-    )
-    # Aviso persistente quando sync está desabilitado
+    getattr(st, nivel_backup)(mensagem_backup, icon=_ICONE_BACKUP.get(nivel_backup))
     if not st.session_state.get('sync_automatico_habilitado', True):
-        st.error("🔴 SEM BACKUP — dados em risco!")
-
-    st.divider()
-
-    # Mini resumo
-    from utils import formatar_valor_br
-    df_hoje = st.session_state.pedidos[st.session_state.pedidos['Data'] == hoje_brasil()]
-    if not df_hoje.empty:
-        pend = df_hoje[~df_hoje['Status'].str.contains("Entregue|Cancelado", na=False)]
-        st.caption(f"📅 Hoje: {len(df_hoje)} pedidos")
-        st.caption(f"⏳ Pendentes: {len(pend)}")
-
-    st.divider()
+        st.error("Sem backup automático: dados em risco.", icon=":material/warning:")
 
     # Configuração de Sincronização Automática
     status_sheets, msg_sheets = verificar_status_sheets()
 
-    with st.expander("☁️ Sync Google Sheets", expanded=True):
+    with st.expander(":material/cloud_sync: Backup no Google Sheets", expanded=False):
         if status_sheets:
             st.success("✅ Sheets conectado")
 
@@ -309,8 +258,6 @@ with st.sidebar:
             st.warning("⚠️ Sheets não configurado")
             st.caption("Configure na aba 🛠️ Manutenção")
 
-    st.divider()
-
     # Botão de acesso rápido ao Google Sheets
     if status_sheets:
         try:
@@ -328,39 +275,13 @@ with st.sidebar:
         except Exception as e:
             logger.debug(f"Sidebar Sheets link indisponível: {e}")
 
+    st.divider()
+    if st.button("Sair", icon=":material/logout:", key="btn_sair", type="tertiary"):
+        st.session_state.pop("password_correct", None)
+        st.rerun()
     st.caption(f"Versão {VERSAO}")
 
 # ==============================================================================
 # ROTEAMENTO DE PÁGINAS
 # ==============================================================================
-if menu == "📅 Pedidos do Dia":
-    from views.pedidos_dia import render
-    render()
-
-elif menu == "Novo Pedido":
-    from views.novo_pedido import render
-    render()
-
-elif menu == "Gerenciar Tudo":
-    from views.gerenciar import render
-    render()
-
-elif menu == "📜 Histórico":
-    from views.historico import render
-    render()
-
-elif menu == "🖨️ Relatórios & Recibos":
-    from views.relatorios import render
-    render()
-
-elif menu == "📢 Promoções":
-    from views.promocoes import render
-    render()
-
-elif menu == "👥 Cadastrar Clientes":
-    from views.clientes import render
-    render()
-
-elif menu == "🛠️ Manutenção":
-    from views.manutencao import render
-    render()
+importlib.import_module(TELAS[tela][2]).render()

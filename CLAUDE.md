@@ -1,8 +1,16 @@
 # Cantinho do Caruru — Documentação Técnica
 
-Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.1**.
+Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.3**.
 
 ---
+
+## Visual 21.3 (08/12/2026)
+
+- Tema em `.streamlit/config.toml` (único arquivo versionado da pasta; `secrets.toml` segue fora do Git). Cada cor tem um significado: vermelho = pendente/devendo, amarelo = em andamento/parcial, verde = concluído/pago, azul = informação/delivery, violeta = extra, laranja = marca e ação principal. A lateral tem tema próprio (`[theme.sidebar]`).
+- `ui.py` concentra o CSS que o tema não cobre e os blocos reutilizados: `cabecalho()`, `cartao()`, `pill()`, `tag()`, `marca_lateral()`, `painel_marca()`. `icones.py` guarda os ícones SVG (sem dependências).
+- Selos em `utils.py` (`get_status_badge`, `get_pagamento_badge`, `get_saldo_html`, marcas) usam estilo inline com ícone, sem emoji. `get_saldo_html` usa `financeiro.resumo_pagamento`.
+- O menu roteia por chaves fixas (`TELAS` em `app.py`, widget `menu_tela`); o texto exibido pode mudar (contagem de pedidos) sem quebrar a navegação. Testes navegam com `at.radio(key='menu_tela').set_value('cli')`.
+- Seletores CSS usam `data-testid` estáveis e `st.container(key=...)` (classe `st-key-*`); se o Streamlit mudar a estrutura, perde-se o detalhe visual, nunca o conteúdo.
 
 ## Atualização 21.1 — regras vigentes (13/09/2026)
 
@@ -20,6 +28,8 @@ database.py         — I/O CSV, revisões, restauração do conjunto e históri
 storage.py          — Trava transacional, assinaturas e confirmação de backup
 financeiro.py       — Total, recebido, saldo e preço histórico
 telegram_envio.py   — Divisão e envio confirmado de mensagens
+ui.py               — Estilo global e blocos visuais (cabeçalho, cartões, selos, lateral, login)
+icones.py           — Ícones SVG dos selos e cartões
 sheets.py           — Integração Google Sheets (backup em nuvem + restauração)
 pedidos.py          — CRUD de pedidos + sincronização de clientes
 utils.py            — Validações (telefone, hora), formatação (BRL, WhatsApp links), badges HTML

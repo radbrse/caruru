@@ -1,4 +1,6 @@
 import streamlit as st
+
+from ui import cabecalho
 import pandas as pd
 from datetime import date, timedelta
 
@@ -9,9 +11,9 @@ from database import carregar_pedidos
 
 
 def render():
-    st.title("🖨️ Impressão de Documentos")
+    cabecalho("Relatórios e recibos", "Documentos em PDF com a marca da casa.")
 
-    t1, t2, t3 = st.tabs(["📄 Recibo Individual", "📊 Relatório Geral", "📋 Orçamento"])
+    t1, t2, t3 = st.tabs([":material/receipt_long: Recibo", ":material/bar_chart: Relatório geral", ":material/request_quote: Orçamento"])
     df = st.session_state.pedidos
 
     with t1:
@@ -77,11 +79,11 @@ def render():
                     st.error("Erro ao gerar PDF.")
 
     with t3:
-        st.markdown("### 📋 Gerar Orçamento")
+        st.markdown("### Gerar orçamento")
         st.caption("Preencha os dados abaixo para gerar uma proposta comercial em PDF.")
 
         # --- Seleção do cliente ---
-        st.markdown("#### 1️⃣ Cliente")
+        st.markdown("#### Cliente")
         col_cli, col_novo = st.columns([4, 1])
         with col_novo:
             orc_eh_novo = st.toggle("✍️ Novo", key="orc_toggle_novo", help="Ativar para digitar um nome que não está cadastrado")
@@ -124,7 +126,7 @@ def render():
         orc_endereco = st.text_input("📍 Endereço do cliente", placeholder="Rua Leopoldo Mesquita, 125, Grageru", key="orc_endereco")
 
         # --- Itens e valores ---
-        st.markdown("#### 2️⃣ Itens e Valores")
+        st.markdown("#### Itens e valores")
         preco_atual = obter_preco_base()
         st.caption(f"💵 Preço por kg: **R$ {preco_atual:.2f}**")
 
@@ -150,7 +152,7 @@ def render():
                 st.metric("Total", formatar_valor_br(total_orc))
 
         # --- Entrega ---
-        st.markdown("#### 3️⃣ Entrega")
+        st.markdown("#### Entrega")
         col_data, col_local, col_hora = st.columns([1, 2, 1])
         with col_data:
             orc_data = st.date_input("📅 Data", value=None, format="DD/MM/YYYY", key="orc_data")
@@ -160,7 +162,7 @@ def render():
             orc_hora = st.text_input("⏰ Horário", placeholder="11h", key="orc_hora")
 
         # --- Pagamento e Observações ---
-        st.markdown("#### 4️⃣ Pagamento e Observações")
+        st.markdown("#### Pagamento e observações")
         orc_forma_pag = st.text_area(
             "💳 Forma de pagamento",
             placeholder="Ex: Entrada de 50% até dia 21/06 + 50% no ato da entrega, dia 20/12.",

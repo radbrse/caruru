@@ -1,6 +1,8 @@
 """Página de Gerenciamento de Todos os Pedidos."""
 
 import streamlit as st
+
+from ui import cabecalho
 import pandas as pd
 import os
 import io
@@ -25,13 +27,13 @@ from sheets import sincronizar_automaticamente
 
 
 def render():
-    st.title("📦 Todos os Pedidos")
+    cabecalho("Gerenciar tudo", "Todos os pedidos, com filtros, edição e exclusão.")
 
     df = st.session_state.pedidos
 
     if not df.empty:
         # Busca rápida por cliente
-        st.markdown("### 🔍 Busca Rápida")
+        st.markdown("### Busca rápida")
         busca_cliente = st.text_input(
             "Digite o nome do cliente para filtrar:",
             placeholder="Ex: João, Maria, etc...",
@@ -262,7 +264,7 @@ def render():
                         pedido_atual = _match.iloc[0]
 
                         with st.form(f"form_edit_all_{id_em_edicao}"):
-                            st.markdown("### 📝 Dados do Pedido")
+                            st.markdown("### Dados do pedido")
 
                             # Cliente e contato
                             col_e1, col_e2 = st.columns(2)
@@ -450,7 +452,7 @@ def render():
         # WhatsApp rápido
         c1, c2 = st.columns(2)
         with c1:
-            st.subheader("💬 WhatsApp Rápido")
+            st.subheader("WhatsApp rápido")
             if not df_view.empty:
                 sel_cli = st.selectbox("Cliente:", sorted(df_view['Cliente'].unique()), key="zap_cli")
                 if sel_cli:

@@ -1,0 +1,55 @@
+# Tema do Cantinho do Caruru. Cores do guia visual: cada cor tem um único significado.
+# Vermelho = pendente/devendo, amarelo = em andamento/parcial, verde = concluído/pago,
+# azul = informação/delivery, violeta = pedido extra, laranja = marca e ação principal.
+
+[theme]
+base = "light"
+primaryColor = "#C94308"
+backgroundColor = "#FBF6F2"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#2A1A12"
+linkColor = "#C94308"
+borderColor = "#E6D6C9"
+baseRadius = "0.75rem"
+buttonRadius = "0.85rem"
+font = "Nunito:https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap, sans-serif"
+headingFont = "Alfa Slab One:https://fonts.googleapis.com/css2?family=Alfa+Slab+One&display=swap, serif"
+headingFontWeights = 400
+redColor = "#D42F45"
+redBackgroundColor = "#FDE4E8"
+redTextColor = "#B3263A"
+orangeColor = "#C94308"
+orangeBackgroundColor = "#FFE9DC"
+orangeTextColor = "#A93A08"
+yellowColor = "#E9A400"
+yellowBackgroundColor = "#FFF1C6"
+yellowTextColor = "#8A5A00"
+greenColor = "#2B7F39"
+greenBackgroundColor = "#E3F5E5"
+greenTextColor = "#1F6A2C"
+blueColor = "#1F6FD6"
+blueBackgroundColor = "#E1ECFD"
+blueTextColor = "#1756B0"
+violetColor = "#7A4CC2"
+violetBackgroundColor = "#EFE7FB"
+violetTextColor = "#5B3299"
+grayColor = "#6B7280"
+grayBackgroundColor = "#EEF0F2"
+grayTextColor = "#4B5260"
+chartCategoricalColors = ["#C94308", "#2B7F39", "#1F6FD6", "#E9A400", "#7A4CC2", "#D42F45"]
+
+# Lateral em dendê com texto branco (contraste 5,7 para 1).
+[theme.sidebar]
+backgroundColor = "#B83C07"
+secondaryBackgroundColor = "#A93A08"
+textColor = "#FFFFFF"
+primaryColor = "#FFFFFF"
+borderColor = "#D9642F"
+greenBackgroundColor = "#E3F5E5"
+greenTextColor = "#1F6A2C"
+yellowBackgroundColor = "#FFF1C6"
+yellowTextColor = "#8A5A00"
+redBackgroundColor = "#FDE4E8"
+redTextColor = "#B3263A"
+blueBackgroundColor = "#E1ECFD"
+blueTextColor = "#1756B0"

@@ -4,6 +4,8 @@ Logs, Histórico, Backups, Google Sheets e Configurações.
 """
 
 import streamlit as st
+
+from ui import cabecalho
 import pandas as pd
 import os
 import time as time_module
@@ -34,13 +36,13 @@ from telegram_format import formatar_mensagem
 
 def render():
     """Renderiza a página de Manutenção."""
-    st.title("🛠️ Manutenção do Sistema")
+    cabecalho("Manutenção", "Backups, Google Sheets, Telegram e configurações.")
 
-    t1, t2, t3, t4, t5, t6 = st.tabs(["📋 Logs", "📜 Histórico", "💾 Backups", "☁️ Google Sheets", "📱 Telegram", "⚙️ Config"])
+    t1, t2, t3, t4, t5, t6 = st.tabs([":material/description: Logs", ":material/history: Histórico", ":material/save: Backups", ":material/cloud: Google Sheets", ":material/send: Telegram", ":material/settings: Config"])
 
     # ===== ABA 1: LOGS =====
     with t1:
-        st.subheader("📋 Logs de Erro")
+        st.subheader("Logs de erro")
         if os.path.exists(ARQUIVO_LOG):
             with open(ARQUIVO_LOG, "r") as f:
                 log = f.read()
@@ -58,7 +60,7 @@ def render():
 
     # ===== ABA 2: HISTÓRICO =====
     with t2:
-        st.subheader("📜 Histórico de Alterações")
+        st.subheader("Histórico de alterações")
         if os.path.exists(ARQUIVO_HISTORICO):
             try:
                 df_hist = pd.read_csv(ARQUIVO_HISTORICO)
@@ -80,18 +82,18 @@ def render():
 
     # ===== ABA 3: BACKUPS =====
     with t3:
-        st.subheader("💾 Gerenciamento de Backups")
+        st.subheader("Backups locais")
 
         # Informações sobre backups
         st.info("📂 **Localização dos Backups:** Mesma pasta do sistema (arquivos .bak)")
 
         # Abas internas para organizar funcionalidades
         tab_lista, tab_restaurar, tab_limpar, tab_importar = st.tabs([
-            "📊 Listar", "🔄 Restaurar", "🧹 Limpar", "📤 Importar CSV"
+            ":material/list: Listar", ":material/restore: Restaurar", ":material/cleaning_services: Limpar", ":material/upload_file: Importar CSV"
         ])
 
         with tab_lista:
-            st.markdown("### 📊 Backups Disponíveis")
+            st.markdown("### Backups disponíveis")
 
             df_backups = listar_backups()
 
@@ -112,7 +114,7 @@ def render():
                 st.info("Nenhum backup encontrado.")
 
         with tab_restaurar:
-            st.markdown("### 🔄 Restaurar Backup")
+            st.markdown("### Restaurar backup")
             st.warning("⚠️ **Atenção:** Restaurar um backup substituirá os dados atuais!")
 
             df_backups = listar_backups()
@@ -182,7 +184,7 @@ def render():
                 st.info("Nenhum backup disponível para restaurar.")
 
         with tab_limpar:
-            st.markdown("### 🧹 Limpeza de Backups Antigos")
+            st.markdown("### Limpar backups antigos")
 
             df_backups = listar_backups()
 
@@ -233,7 +235,7 @@ def render():
                 st.info("Nenhum backup encontrado.")
 
         with tab_importar:
-            st.markdown("### 📤 Importar CSV Externo")
+            st.markdown("### Importar CSV externo")
             st.info("💡 Importe arquivos CSV de outras fontes para substituir os dados do sistema")
 
             destino = st.selectbox(
@@ -306,7 +308,7 @@ def render():
 
     # ===== ABA 4: GOOGLE SHEETS =====
     with t4:
-        st.subheader("☁️ Integração Google Sheets")
+        st.subheader("Google Sheets")
 
         st.info("""
         💡 **Por que usar Google Sheets?**
@@ -328,10 +330,10 @@ def render():
         st.divider()
 
         # Abas de funcionalidades
-        tab_sync, tab_manual, tab_config = st.tabs(["🔄 Sincronização", "📤 Manual", "⚙️ Configurar"])
+        tab_sync, tab_manual, tab_config = st.tabs([":material/sync: Sincronização", ":material/upload: Manual", ":material/settings: Configurar"])
 
         with tab_sync:
-            st.markdown("### 🔄 Sincronização - Backup para Nuvem")
+            st.markdown("### Sincronização com a nuvem")
 
             if not status_ok:
                 st.error("❌ Configure as credenciais primeiro na aba '⚙️ Configurar'")
@@ -382,7 +384,7 @@ def render():
                 st.write("- **📥 Baixar:** Apenas para restaurar em caso de problema local")
 
         with tab_manual:
-            st.markdown("### 📤 Operações Manuais")
+            st.markdown("### Operações manuais")
 
             if not status_ok:
                 st.error("❌ Configure as credenciais primeiro")
@@ -394,7 +396,7 @@ def render():
                 st.caption('Para recuperar, use a opção de restauração acima. Ela valida todas as fontes antes de gravar.')
 
         with tab_config:
-            st.markdown("### ⚙️ Configuração")
+            st.markdown("### Configuração")
 
             st.markdown("""
             **📋 Passo a Passo para Configurar:**
@@ -448,7 +450,7 @@ def render():
 
     # ===== ABA 5: TELEGRAM =====
     with t5:
-        st.subheader("📱 Integração Telegram")
+        st.subheader("Telegram")
 
         # Helpers
         def _telegram_secrets():
@@ -493,7 +495,7 @@ def render():
                 st.error("❌ TELEGRAM_CHAT_ID não encontrado nos secrets")
 
             st.divider()
-            st.markdown("### ⚙️ Como Configurar")
+            st.markdown("### Como configurar")
             st.markdown("""
             Adicione as linhas abaixo no arquivo `.streamlit/secrets.toml` do seu projeto:
 
@@ -511,10 +513,10 @@ def render():
 
         if telegram_ok:
             st.divider()
-            tab_notif, tab_teste, tab_horario = st.tabs(["📤 Enviar Notificação", "🧪 Testar Conexão", "⏰ Horário Automático"])
+            tab_notif, tab_teste, tab_horario = st.tabs([":material/send: Enviar aviso", ":material/science: Testar conexão", ":material/schedule: Horário automático"])
 
             with tab_teste:
-                st.markdown("### 🧪 Teste de Conexão")
+                st.markdown("### Teste de conexão")
                 msg_teste = st.text_input(
                     "Mensagem de teste:",
                     value="🍛 Cantinho do Caruru — teste de conexão Telegram ✅",
@@ -530,7 +532,7 @@ def render():
                         st.error(f"❌ {msg}")
 
             with tab_horario:
-                st.markdown("### ⏰ Horário da Notificação Automática")
+                st.markdown("### Horário do aviso automático")
                 st.info(
                     "Define em que horário (Brasília) o GitHub Actions envia o resumo diário.\n\n"
                     "O sistema verifica a cada hora entre **04:00 e 12:00 (Brasília)** e só envia "
@@ -569,7 +571,7 @@ def render():
                         st.error("❌ Não foi possível conectar ao Google Sheets")
 
             with tab_notif:
-                st.markdown("### 📤 Enviar Notificação de Pedidos")
+                st.markdown("### Enviar aviso de pedidos")
 
                 hoje = hoje_brasil()
                 amanha = hoje + timedelta(days=1)
@@ -722,7 +724,7 @@ def render():
 
     # ===== ABA 6: CONFIGURAÇÕES =====
     with t6:
-        st.subheader("⚙️ Configurações")
+        st.subheader("Configurações")
 
         st.write("**Informações do Sistema:**")
         st.write(f"- Versão: {VERSAO}")
