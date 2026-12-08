@@ -141,3 +141,43 @@ def test_entrar_com_senha_certa_e_errada(tmp_path, monkeypatch):
     assert not at.exception
     assert at.session_state['password_correct'] is True
     assert at.radio(key='menu_tela').value == 'dia'    # entrou no app
+
+
+def test_itens_em_kg_com_desconto():
+    from utils import descrever_itens
+    assert descrever_itens({'Caruru': 2, 'Bobo': 1, 'Desconto': 0}) == '2 kg de caruru e 1 kg de bobó'
+    assert descrever_itens({'Caruru': 0, 'Bobo': 3, 'Desconto': 10}) == '3 kg de bobó, 10% de desconto'
+    assert descrever_itens({'Caruru': 'x', 'Bobo': None}) == 'Sem itens'
+
+
+def test_gerenciar_mostra_kg_saldo_e_listras(tmp_path, monkeypatch):
+    pedidos = [_pedido(1, 'Ana', '🔴 Pendente', entrada=100), _pedido(2, 'Bia', '🟡 Em Produção', pagamento='PAGO'),
+               _pedido(3, 'Caio', '✅ Entregue', pagamento='PAGO')]
+    at = _app(tmp_path, monkeypatch, pedidos)
+    at.run()
+    at.radio(key='menu_tela').set_value('gerenciar').run()
+    assert not at.exception
+    texto = _texto(at)
+    assert '3 kg de caruru' in texto and 'Falta R$ 110,00' in texto
+    assert 'Caio' not in texto  # entregues ficam no Histórico
+    assert at.button(key='ver_all_1') and at.button(key='edit_all_2')
+    at.button(key='ver_all_1').click().run()
+    assert any(e.label == 'Pedido #1 de Ana' for e in at.expander)
+    assert any('**Itens:** 3 kg de caruru' in m.value for m in at.markdown)
+
+    from ui import zebra
+    assert [zebra(n) for n in range(3)] == ['', '_listra', '']
+
+
+def test_historico_mostra_kg_e_reverte(tmp_path, monkeypatch):
+    pedidos = [_pedido(1, 'Ana', '✅ Entregue', pagamento='PAGO'), _pedido(2, 'Bia', '✅ Entregue', pagamento='PAGO')]
+    at = _app(tmp_path, monkeypatch, pedidos)
+    at.run()
+    at.radio(key='menu_tela').set_value('hist').run()
+    assert not at.exception
+    texto = _texto(at)
+    assert '3 kg de caruru' in texto and 'entregue às 15:40' in texto and '6 kg' in texto
+    at.button(key='reverter_hist_1').click().run()
+    at.button(key='sim_reverter_1').click().run()
+    assert not at.exception
+    assert at.session_state['pedidos'].set_index('ID_Pedido').loc[1, 'Status'] == '🔴 Pendente'

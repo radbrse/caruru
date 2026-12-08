@@ -90,7 +90,7 @@ def test_todas_buscas_textuais_sao_literais(ambiente):
                 if node.args and isinstance(node.args[0],ast.Name) and node.args[0].id in ['termo','busca_cliente','filtro']:
                     assert any(k.arg=='regex' and isinstance(k.value,ast.Constant) and k.value.value is False for k in node.keywords)
                     count+=1
-    assert count==6
+    assert count==7  # gerenciar busca por nome e por número
     assert pd.Series(['Cliente [VIP]']).str.contains('[',regex=False).tolist()==[True]
 
 

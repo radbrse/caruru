@@ -6,12 +6,12 @@ from datetime import time
 import time as time_module
 
 from config import logger, hoje_brasil, agora_brasil, OPCOES_STATUS, OPCOES_PAGAMENTO
-from utils import (formatar_valor_br, get_status_badge, get_saldo_html, get_obs_icon, get_extra_badge,
-                   get_vegano_badge, get_delivery_badge, get_whatsapp_link, safe_html, limpar_telefone)
+from utils import (formatar_valor_br, get_status_badge, get_saldo_html, get_whatsapp_link,
+                   limpar_telefone, cliente_html)
 from database import carregar_pedidos
 from pedidos import atualizar_pedido, excluir_pedido
 from financeiro import totais_financeiros
-from ui import cabecalho, cartao
+from ui import cabecalho, cartao, zebra
 
 _DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 
@@ -69,16 +69,7 @@ def _ordenar(df, ordem):
 
 
 def _cliente_html(pedido, pid):
-    itens = [f"{int(pedido['Caruru'])} kg de caruru" if pedido['Caruru'] else "",
-             f"{int(pedido['Bobo'])} kg de bobó" if pedido['Bobo'] else ""]
-    itens = " e ".join(i for i in itens if i)
-    if pedido.get('Desconto', 0):
-        itens += f", {pedido['Desconto']:.0f}% de desconto"
-    marcas = (get_delivery_badge(pedido.get('Delivery', False)) + get_vegano_badge(pedido.get('Vegano', False))
-              + get_extra_badge(pedido.get('Extra', False)) + get_obs_icon(pedido['Observacoes']))
-    return (f'<div class="cli"><span class="meta">#{pid} às {_hora(pedido)}</span>'
-            f'<strong>{safe_html(pedido["Cliente"])}</strong><small>{safe_html(itens)}</small>'
-            f'{"<div>" + marcas + "</div>" if marcas else ""}</div>')
+    return cliente_html(pedido, f"#{pid} às {_hora(pedido)}")
 
 
 def render():
@@ -172,8 +163,9 @@ def render():
                 for col, rotulo in zip(st.columns(_COLUNAS), ["Pedido", "Cliente", "Horário", "Valor", "Status", "Ações"]):
                     alinhar = ' style="text-align:right"' if rotulo == "Valor" else ''
                     col.markdown(f'<div class="th"{alinhar}>{rotulo}</div>', unsafe_allow_html=True)
-            for _, pedido in df_lista.iterrows():
-                _linha(pedido)
+            with st.container(key="lista_dia"):
+                for n, (_, pedido) in enumerate(df_lista.iterrows()):
+                    _linha(pedido, n)
 
     with st.expander(":material/bug_report: Diagnóstico de dados", expanded=False):
         st.write(f"**Total de pedidos em sessão:** {len(df)}")
@@ -186,11 +178,11 @@ def render():
         st.write(f"**Comparação type-safe (str):** {int(df['Data'].apply(_data_eq).sum())} match(es)")
 
 
-def _linha(pedido):
+def _linha(pedido, n=0):
     pid = int(pedido['ID_Pedido'])
     status = pedido['Status']
     encerrado = status in ("✅ Entregue", "🚫 Cancelado")
-    with st.container(key=f"linha_{pid}{'_feito' if encerrado else ''}"):
+    with st.container(key=f"linha_{pid}{'_feito' if encerrado else ''}{zebra(n)}"):
         c = st.columns(_COLUNAS, vertical_alignment="center")
         c[0].markdown(f'<span class="idp">#{pid}</span>', unsafe_allow_html=True)
         c[1].markdown(_cliente_html(pedido, pid), unsafe_allow_html=True)

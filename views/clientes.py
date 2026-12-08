@@ -1,6 +1,6 @@
 import streamlit as st
 
-from ui import cabecalho
+from ui import cabecalho, zebra
 import pandas as pd
 
 from config import logger
@@ -255,25 +255,26 @@ def render():
         restantes = len(df_ord) - CAP
         df_show = df_ord.head(CAP) if restantes > 0 else df_ord
 
-        for i, c in df_show.iterrows():
-            nome = str(c['Nome']).strip()
-            inicial = nome[:1].upper() if nome else "?"
-            tel = limpar_telefone(c.get('Contato', ''))
+        with st.container(key="lista_clientes"):
+            for n, (i, c) in enumerate(df_show.iterrows()):
+                nome = str(c['Nome']).strip()
+                inicial = nome[:1].upper() if nome else "?"
+                tel = limpar_telefone(c.get('Contato', ''))
 
-            # Container com chave: no celular a linha não empilha (CSS em ui.py).
-            with st.container(key=f"clirow_{i}"):
-                rc_av, rc_info, rc_e, rc_d = st.columns([0.5, 3.2, 0.45, 0.45], vertical_alignment="center", gap="small")
-                rc_av.markdown(f"<div class='cli-av'>{safe_html(inicial)}</div>", unsafe_allow_html=True)
-                tel_html = f"<div class='cli-tel'>{safe_html(formatar_telefone(tel))}</div>" if tel else ""
-                rc_info.markdown(f"<div class='cli-nome'>{safe_html(nome)}</div>{tel_html}", unsafe_allow_html=True)
-                if rc_e.button("", icon=":material/edit:", key=f"edit_cli_{i}", help="Editar cliente", type="tertiary"):
-                    st.session_state['cli_editando'] = nome
-                    st.session_state.pop('cli_excluindo', None)
-                    st.rerun()
-                if rc_d.button("", icon=":material/delete:", key=f"del_cli_{i}", help="Excluir cliente", type="tertiary"):
-                    st.session_state['cli_excluindo'] = nome
-                    st.session_state.pop('cli_editando', None)
-                    st.rerun()
+                # Container com chave: no celular a linha não empilha (CSS em ui.py).
+                with st.container(key=f"clirow_{i}{zebra(n)}"):
+                    rc_av, rc_info, rc_e, rc_d = st.columns([0.5, 3.2, 0.45, 0.45], vertical_alignment="center", gap="small")
+                    rc_av.markdown(f"<div class='cli-av'>{safe_html(inicial)}</div>", unsafe_allow_html=True)
+                    tel_html = f"<div class='cli-tel'>{safe_html(formatar_telefone(tel))}</div>" if tel else ""
+                    rc_info.markdown(f"<div class='cli-nome'>{safe_html(nome)}</div>{tel_html}", unsafe_allow_html=True)
+                    if rc_e.button("", icon=":material/edit:", key=f"edit_cli_{i}", help="Editar cliente", type="tertiary"):
+                        st.session_state['cli_editando'] = nome
+                        st.session_state.pop('cli_excluindo', None)
+                        st.rerun()
+                    if rc_d.button("", icon=":material/delete:", key=f"del_cli_{i}", help="Excluir cliente", type="tertiary"):
+                        st.session_state['cli_excluindo'] = nome
+                        st.session_state.pop('cli_editando', None)
+                        st.rerun()
 
         if restantes > 0:
             st.caption(f"Mais {restantes} cliente(s). Use a busca acima para encontrá-los.")

@@ -57,13 +57,18 @@ section[data-testid="stSidebar"]{background:linear-gradient(180deg,#C94308 0%,#A
 .tag{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:800;margin-right:10px;white-space:nowrap}
 .producao{color:#6B5A50;font-size:15px;margin:0}
 .producao b{color:#2A1A12}
-[class*="st-key-linha_"]{border-top:1px solid #F1E6DD;padding-top:.55rem}
+[class*="st-key-lista_"]{gap:0}
+[class*="st-key-lista_"] [data-testid="stExpander"],[class*="st-key-lista_"] [data-testid="stAlert"],[class*="st-key-lista_"] [data-testid="stForm"]{margin:.45rem 0}
+[class*="st-key-linha_"],[class*="st-key-clirow_"]{padding:.5rem .65rem;border-radius:12px}
+[class*="st-key-"][class*="_listra"]{background:#FBF3EC}
+[class*="st-key-linha_"]:hover,[class*="st-key-clirow_"]:hover{background:#FFEFE3}
 .th{font-size:13.5px;font-weight:800;color:#6B5A50}
 .cli strong{display:block;font-size:16px;line-height:1.3}
 .cli small{display:block;font-size:14px;color:#6B5A50;line-height:1.35}
 .cli .meta{display:none;font-size:13.5px;color:#6B5A50;font-weight:700}
 .idp{font-weight:800;color:#6B5A50;font-variant-numeric:tabular-nums}
 .horap{font-weight:800;font-variant-numeric:tabular-nums}
+.horap small{display:block;font-weight:700;color:#6B5A50;font-size:13.5px;white-space:nowrap}
 .valor{text-align:right;line-height:1.35}
 .valor b{display:block;font-variant-numeric:tabular-nums;white-space:nowrap}
 .valor small{font-size:13.5px;font-weight:800;white-space:nowrap}
@@ -73,7 +78,6 @@ section[data-testid="stSidebar"]{background:linear-gradient(180deg,#C94308 0%,#A
 .cli-nome{font-weight:700;color:#2A1A12;font-size:.95rem;line-height:1.25;overflow-wrap:anywhere}
 .cli-tel{color:#6B5A50;font-size:.84rem;line-height:1.3;font-variant-numeric:tabular-nums}
 .cli-total{font-family:"Nunito",sans-serif;font-size:1rem;color:#6B5A50;font-weight:700;margin-left:4px}
-[class*="st-key-clirow_"]{border-top:1px solid #F1E6DD;padding-top:.3rem}
 [class*="st-key-clirow_"] button{min-height:40px;min-width:40px}
 .st-key-login_card{background:#fff;border:1px solid #E6D6C9;border-radius:24px;overflow:hidden;padding:0 1.5rem 1.4rem;margin-top:3vh;box-shadow:0 20px 44px -30px rgba(42,26,18,.5)}
 .login-topo{margin:0 -1.5rem;background:linear-gradient(180deg,#FFE9DC 0%,#FFF8F3 100%);text-align:center;padding:28px 20px 2px;display:flex;flex-direction:column;align-items:center}
@@ -84,9 +88,13 @@ section[data-testid="stSidebar"]{background:linear-gradient(180deg,#C94308 0%,#A
 .login-dica{text-align:center;color:#6B5A50;font-size:13.5px;margin:0}
 @media (max-width:640px){
   [class*="st-key-linha_"] [data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:.35rem .75rem}
-  [class*="st-key-linha_"] [data-testid="stColumn"]{width:auto!important;flex:1 1 auto!important;min-width:0!important}
+  [class*="st-key-linha_"] [data-testid="stColumn"]{width:auto!important;flex:0 1 auto!important;min-width:0!important}
   [class*="st-key-linha_"] [data-testid="stColumn"]:has(.idp),[class*="st-key-linha_"] [data-testid="stColumn"]:has(.horap){display:none}
   [class*="st-key-linha_"] [data-testid="stColumn"]:has(.cli){flex-basis:100%!important}
+  [class*="st-key-linha_"] [data-testid="stColumn"]:has([data-testid="stCheckbox"]){flex:0 0 auto!important}
+  [class*="st-key-linha_"] [data-testid="stColumn"] [data-testid="stColumn"]{flex:0 0 auto!important;width:auto!important}
+  [class*="st-key-linha_"] [data-testid="stColumn"]:has([data-testid="stButton"]):not(:has([data-testid="stCheckbox"])){margin-left:auto}
+  [class*="st-key-linha_"]:has([data-testid="stCheckbox"]) [data-testid="stColumn"]:has(.cli){flex-basis:calc(100% - 3rem)!important}
   .cli .meta{display:block}
   .valor{text-align:left}
   .valor b{display:inline;margin-right:8px}
@@ -128,6 +136,11 @@ def logo_html(tamanho=118):
 def marca_lateral():
     st.markdown(f'<div class="marca-lateral">{logo_html(118)}<span>Painel administrativo</span></div>',
                 unsafe_allow_html=True)
+
+
+def zebra(n):
+    """Sufixo da chave de uma linha de lista: linhas ímpares ganham fundo listrado."""
+    return "_listra" if n % 2 else ""
 
 
 def cabecalho(titulo, subtitulo=''):
