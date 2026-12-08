@@ -16,7 +16,7 @@ def _pedido(id_pedido, cliente, status, pagamento='NÃO PAGO', entrada=0, hora='
                 Extra=False, Vegano=False, Delivery=delivery)
 
 
-def _app(tmp_path, monkeypatch, pedidos):
+def _app(tmp_path, monkeypatch, pedidos, logado=True):
     monkeypatch.chdir(tmp_path)
     (tmp_path / 'config.json').write_text(json.dumps({'preco_base': 70}), encoding='utf-8')
     pd.DataFrame(pedidos).to_csv('banco_de_dados_caruru.csv', index=False)
@@ -33,7 +33,8 @@ def _app(tmp_path, monkeypatch, pedidos):
     monkeypatch.setattr(sheets, 'conectar_google_sheets', lambda: None)
     at = AppTest.from_file(APP, default_timeout=15)
     at.secrets['password'] = 'teste-local'
-    at.session_state['password_correct'] = True
+    if logado:
+        at.session_state['password_correct'] = True
     return at
 
 
@@ -99,3 +100,44 @@ def test_sair_volta_para_a_tela_de_senha(tmp_path, monkeypatch):
     assert 'password_correct' not in at.session_state
     assert [t.label for t in at.text_input] == ['Senha']
     assert not at.error                            # sair não conta como senha errada
+
+
+# Cor = estado ou dinheiro; ícone = característica. Cada cor com um único significado.
+_VERMELHO, _AZUL, _VERDE, _AMARELO, _NEUTRO = '#B3263A', '#1756B0', '#1F6A2C', '#8A5A00', '#6B5A50'
+
+
+def test_cores_tem_um_significado():
+    from utils import (get_status_badge, get_pagamento_badge, get_saldo_html,
+                       get_delivery_badge, get_vegano_badge, get_extra_badge, get_obs_icon)
+    # Nenhum estado normal do pedido usa vermelho; Pendente é azul ("aguardando").
+    for status in ('🔴 Pendente', '🟡 Em Produção', '✅ Entregue', '🚫 Cancelado'):
+        assert _VERMELHO not in get_status_badge(status), status
+    assert _AZUL in get_status_badge('🔴 Pendente')
+    assert _AMARELO in get_status_badge('🟡 Em Produção') and _VERDE in get_status_badge('✅ Entregue')
+    # Vermelho fica para dinheiro devido.
+    assert _VERMELHO in get_pagamento_badge('NÃO PAGO')
+    assert _VERMELHO in get_saldo_html({'Valor': 70, 'Status': '🔴 Pendente', 'Pagamento': 'NÃO PAGO', 'Entrada': 0})
+    # Características são neutras: não podem parecer estado.
+    for marca in (get_delivery_badge(True), get_vegano_badge(True), get_extra_badge(True), get_obs_icon('sem pimenta')):
+        assert _NEUTRO in marca
+        assert not any(cor in marca for cor in (_VERMELHO, _AZUL, _VERDE, _AMARELO)), marca
+
+
+def test_entrar_com_senha_certa_e_errada(tmp_path, monkeypatch):
+    at = _app(tmp_path, monkeypatch, [_pedido(1, 'Marcos Bonfim', '🔴 Pendente')], logado=False)
+    at.run()
+    assert [t.label for t in at.text_input] == ['Senha']
+    entrar = lambda: next(b for b in at.button if b.label == 'Entrar')
+    at.text_input(key='password').input('errada')
+    entrar().click().run()
+    assert not at.exception
+    assert any('Senha incorreta' in e.value for e in at.error)
+    assert at.session_state['auth_tentativas'] == 1   # uma tentativa por envio
+
+    at = _app(tmp_path, monkeypatch, [_pedido(1, 'Marcos Bonfim', '🔴 Pendente')], logado=False)
+    at.run()
+    at.text_input(key='password').input('teste-local')
+    entrar().click().run()
+    assert not at.exception
+    assert at.session_state['password_correct'] is True
+    assert at.radio(key='menu_tela').value == 'dia'    # entrou no app

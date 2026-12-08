@@ -131,9 +131,9 @@ def render():
         k2.markdown(cartao('R$', 'verde', _reais(faturamento), "Faturamento do dia",
                            f"{formatar_valor_br(a_receber)} a receber" if a_receber > 0 else "Tudo recebido",
                            'vermelho' if a_receber > 0 else 'verde'), unsafe_allow_html=True)
-        k3.markdown(cartao('relogio', 'vermelho', len(pendentes), "Pendentes",
+        k3.markdown(cartao('relogio', 'azul', len(pendentes), "Pendentes",
                            f"Próximo às {h_pend}" if h_pend else "Nenhum pendente"), unsafe_allow_html=True)
-        k4.markdown(cartao('moto', 'azul', len(delivery), "Delivery a entregar",
+        k4.markdown(cartao('moto', 'neutro', len(delivery), "Delivery a entregar",
                            f"Próximo às {h_deliv}" if h_deliv else "Nenhum a entregar"), unsafe_allow_html=True)
 
     # ── Lista de pedidos ────────────────────────────────────────────────────

@@ -30,6 +30,15 @@ def limpar_telefone(telefone):
         return ""
     return re.sub(r'\D', '', str(telefone))
 
+def formatar_telefone(telefone):
+    """'79991532277' -> '(79) 99153-2277'. Formatos inesperados voltam só com os dígitos."""
+    d = limpar_telefone(telefone)
+    if len(d) == 11:
+        return f"({d[:2]}) {d[2:7]}-{d[7:]}"
+    if len(d) == 10:
+        return f"({d[:2]}) {d[2:6]}-{d[6:]}"
+    return d
+
 def validar_telefone(telefone):
     """Valida e formata telefone brasileiro."""
     limpo = limpar_telefone(telefone)
@@ -257,12 +266,16 @@ from icones import svg as _svg
 
 # Selos no padrão do guia visual: cor + ícone + palavra (estilo inline, funciona em
 # qualquer tela). Cores espelham o .streamlit/config.toml.
+# Regra: cor = estado ou dinheiro; ícone = característica. Azul aguardando, amarelo em
+# andamento/parcial, verde concluído/pago, vermelho devendo/erro, cinza cancelado.
+# Marcas (Delivery, Vegano, Extra, Obs.) são neutras para não parecerem estado.
 _SELO = ("display:inline-flex;align-items:center;gap:6px;border-radius:999px;"
          "padding:4px 12px 4px 8px;font-weight:800;font-size:0.84rem;white-space:nowrap;line-height:1.4;")
 _MARCA = ("display:inline-flex;align-items:center;gap:4px;font-size:0.8rem;font-weight:800;"
           "white-space:nowrap;margin-right:8px;vertical-align:middle;")
+_NEUTRO = "#6B5A50"
 _STATUS = {
-    "🔴 Pendente": ("Pendente", "relogio", "#FDE4E8", "#B3263A"),
+    "🔴 Pendente": ("Pendente", "relogio", "#E1ECFD", "#1756B0"),
     "🟡 Em Produção": ("Em produção", "panela", "#FFF1C6", "#8A5A00"),
     "✅ Entregue": ("Entregue", "ok", "#E3F5E5", "#1F6A2C"),
     "🚫 Cancelado": ("Cancelado", "cancelado", "#EEF0F2", "#4B5260"),
@@ -309,20 +322,20 @@ def get_saldo_html(pedido):
 def get_obs_icon(observacoes):
     """Marca discreta quando o pedido tem observações."""
     if observacoes and str(observacoes).strip() and str(observacoes).strip() != "nan":
-        return _marca("Obs.", "nota", "#4B5260")
+        return _marca("Obs.", "nota", _NEUTRO)
     return ""
 
 def get_extra_badge(extra):
     """Marca de pedido extra (lilás)."""
-    return _marca("Extra", "estrela", "#5B3299") if extra else ""
+    return _marca("Extra", "estrela", _NEUTRO) if extra else ""
 
 def get_vegano_badge(vegano):
     """Marca de pedido vegano (verde)."""
-    return _marca("Vegano", "folha", "#1F6A2C") if vegano else ""
+    return _marca("Vegano", "folha", _NEUTRO) if vegano else ""
 
 def get_delivery_badge(delivery):
     """Marca de pedido com delivery (azul)."""
-    return _marca("Delivery", "moto", "#1756B0") if delivery else ""
+    return _marca("Delivery", "moto", _NEUTRO) if delivery else ""
 
 def formatar_valor_br(valor):
     """Formata valor para padrão brasileiro."""

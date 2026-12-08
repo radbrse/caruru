@@ -182,16 +182,16 @@ def render():
                     col1, col2, col3, col4, col5, col6, col7, col8, col9 = st.columns([0.4, 1.5, 0.8, 0.7, 0.9, 0.9, 0.4, 0.3, 0.3])
 
                     with col1:
-                        st.markdown(f"<div style='font-size:1.05rem; font-weight:700; color:#1f2937;'>#{int(pedido['ID_Pedido'])}</div>", unsafe_allow_html=True)
+                        st.markdown(f"<div style='font-size:1.05rem; font-weight:700; color:#2A1A12;'>#{int(pedido['ID_Pedido'])}</div>", unsafe_allow_html=True)
                     with col2:
                         extra_tag = f" {get_extra_badge(pedido.get('Extra', False))}" if pedido.get('Extra', False) else ""
                         vegano_tag = f" {get_vegano_badge(pedido.get('Vegano', False))}" if pedido.get('Vegano', False) else ""
                         delivery_tag = f" {get_delivery_badge(pedido.get('Delivery', False))}" if pedido.get('Delivery', False) else ""
-                        st.markdown(f"<div style='font-size:0.9rem; font-weight:700; color:#374151;'>👤 {safe_html(pedido['Cliente'])}{extra_tag}{vegano_tag}{delivery_tag}</div>", unsafe_allow_html=True)
+                        st.markdown(f"<div style='font-size:0.9rem; font-weight:700; color:#2A1A12;'>👤 {safe_html(pedido['Cliente'])}{extra_tag}{vegano_tag}{delivery_tag}</div>", unsafe_allow_html=True)
                     with col3:
                         data_str = pedido['Data'].strftime('%d/%m/%Y') if (hasattr(pedido['Data'], 'strftime') and pd.notna(pedido['Data'])) else "—"
                         hora_str = pedido['Hora'].strftime('%H:%M') if (hasattr(pedido['Hora'], 'strftime') and pd.notna(pedido['Hora'])) else "—"
-                        st.markdown(f"<div style='font-size:0.9rem; font-weight:700; color:#374151;'>📅 {data_str}<br>⏰ {hora_str}</div>", unsafe_allow_html=True)
+                        st.markdown(f"<div style='font-size:0.9rem; font-weight:700; color:#2A1A12;'>📅 {data_str}<br>⏰ {hora_str}</div>", unsafe_allow_html=True)
                     with col4:
                         st.markdown(get_valor_destaque(pedido['Valor']), unsafe_allow_html=True)
                     with col5:
