@@ -27,6 +27,7 @@ Thumbs.db
 *.log
 .pytest_cache/
 .caruru-transacao.lock
+.caruru-integridade.json
 .backup-confirmado.json
 .config-recuperar
 config.json

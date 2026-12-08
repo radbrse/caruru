@@ -178,6 +178,9 @@ def test_sync_publica_disco_e_config_nao_sessao(ambiente,monkeypatch):
     df=database.carregar_pedidos();df.loc[0,'Observacoes']='Revisão atual'
     assert database.salvar_pedidos(df)
     uploads={}
+    monkeypatch.setattr(sheets,'obter_ou_criar_planilha',lambda _:object())
+    monkeypatch.setattr(sheets.copias,'indice',lambda livro: {'slot':0})
+    monkeypatch.setattr(sheets.copias,'publicar',lambda *args: None)
     monkeypatch.setattr(sheets,'conectar_google_sheets',lambda:object())
     monkeypatch.setattr(sheets,'salvar_no_sheets',lambda c,a,d:uploads.setdefault(a,d) is not None and (True,'ok'))
     monkeypatch.setattr(sheets,'salvar_config_negocio',lambda c,d:uploads.update(Config=d))

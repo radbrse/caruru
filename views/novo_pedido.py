@@ -10,6 +10,16 @@ from database import carregar_pedidos, carregar_clientes
 
 def render():
     st.title("📝 Novo Pedido")
+    if 'cliente_pendente' in st.session_state:
+        nome, contato = st.session_state['cliente_pendente']
+        st.warning(f'Pedido já salvo. Falta concluir o cadastro de {nome}.')
+        if st.button('Concluir cadastro pendente'):
+            from pedidos import sincronizar_dados_cliente
+            ok, mensagem, _ = sincronizar_dados_cliente(nome, contato)
+            if ok:
+                del st.session_state['cliente_pendente']
+                st.rerun()
+            st.error(mensagem)
 
     # Versão do formulário: incrementar força TODOS os widgets do form a reinicializar
     # com seus valores default. É o único mecanismo confiável no Streamlit para reset de

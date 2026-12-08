@@ -108,10 +108,10 @@ def render():
             df_view = df_view[df_view['Data'] == hoje_brasil()]
         elif f_periodo == "Esta Semana":
             inicio_semana = hoje_brasil() - timedelta(days=hoje_brasil().weekday())
-            df_view = df_view[df_view['Data'] >= inicio_semana]
+            df_view = df_view[df_view['Data'].between(inicio_semana, inicio_semana + timedelta(days=6))]
         elif f_periodo == "Este Mês":
             inicio_mes = hoje_brasil().replace(day=1)
-            df_view = df_view[df_view['Data'] >= inicio_mes]
+            df_view = df_view[df_view['Data'].map(lambda d: d.year == inicio_mes.year and d.month == inicio_mes.month)]
         elif f_periodo == "Data Específica" and f_data_especifica:
             df_view = df_view[df_view['Data'] == f_data_especifica]
 
@@ -427,17 +427,14 @@ def render():
                                     st.session_state.pedidos = carregar_pedidos()
 
                                     # SINCRONIZAÇÃO AUTOMÁTICA COM GOOGLE SHEETS
-                                    sincronizar_automaticamente(operacao="excluir")
-                                    logger.info(f"🔄 Sincronização automática disparada após exclusão do pedido #{id_para_excluir}")
 
                                     st.toast(f"🗑️ Pedido #{id_para_excluir} excluído com sucesso!", icon="✅")
                                     logger.info(f"✅ Pedido {id_para_excluir} excluído via Gerenciar Tudo - Total restante: {len(st.session_state.pedidos)}")
                                     st.rerun()
                                 else:
-                                    st.error("❌ Erro ao excluir o pedido.")
+                                    st.error(mensagem)
                                     # Remove flag de confirmação
-                                    del st.session_state[f"confirmar_exclusao_all_{id_para_excluir}"]
-                                    st.rerun()
+                                    st.session_state.pop(f"confirmar_exclusao_all_{id_para_excluir}", None)
 
                         with col_conf_del_all2:
                             if st.button("❌ CANCELAR", key=f"confirmar_nao_all_{pedido['ID_Pedido']}", use_container_width=True):
@@ -500,7 +497,8 @@ def render():
                 if getattr(up, 'size', 0) > 5 * 1024 * 1024:
                     st.error(f"❌ Arquivo muito grande ({up.size/1024/1024:.1f} MB). Limite: 5 MB.")
                     st.stop()
-                df_n = pd.read_csv(up)
+                from integridade import validar_pedidos
+                df_n = validar_pedidos(pd.read_csv(up, dtype=str, keep_default_na=False))
                 if len(df_n) > 10_000:
                     st.error(f"❌ CSV com {len(df_n):,} linhas excede o limite de 10.000.")
                     st.stop()

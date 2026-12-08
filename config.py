@@ -72,7 +72,7 @@ COLUNAS_PEDIDOS_OPCIONAIS_DEFAULTS = {
 }
 
 PRECO_BASE = 70.0
-VERSAO = "21.1"
+VERSAO = "21.2"
 MAX_BACKUP_FILES = 5
 CACHE_TIMEOUT = 60
 
@@ -112,7 +112,13 @@ def carregar_config():
         raise RuntimeError('Não foi possível recuperar o preço do Sheets. Verifique a conexão antes de cadastrar pedidos.')
     dados = ler_config_negocio(client)
     if dados is None:
-        raise PrecoNaoConfigurado('Preço ainda não cadastrado no backup. Confirme o preço vigente para continuar.')
+        from copias_sheets import indice
+        from sheets import obter_ou_criar_planilha
+        livro = obter_ou_criar_planilha(client)
+        copia = indice(livro) if livro is not None else None
+        if copia is None:
+            raise PrecoNaoConfigurado('Preço ainda não cadastrado no backup. Confirme o preço vigente para continuar.')
+        dados = copia['config']
     dados = validar_config(dados)
     if not salvar_config(dados):
         raise RuntimeError('Preço recuperado, mas não foi possível persistir a configuração local.')

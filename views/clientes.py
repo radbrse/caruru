@@ -129,7 +129,7 @@ def render():
             up_c = st.file_uploader("Importar CSV de clientes", type="csv", key="rest_cli")
             if up_c and st.button("⚠️ Importar (substitui a base)", key="btn_importar_clientes_csv"):
                 try:
-                    df_c = pd.read_csv(up_c)
+                    df_c = pd.read_csv(up_c, dtype=str, keep_default_na=False)
                     colunas_esperadas = ["Nome", "Contato", "Observacoes"]
                     colunas_faltantes = set(colunas_esperadas) - set(df_c.columns.tolist())
                     if colunas_faltantes:
@@ -149,6 +149,20 @@ def render():
     # ── Coluna direita: base de clientes com avatares + editar/excluir ───────
     with col_base:
         df_cli = st.session_state.clientes
+        cadastrados = set(df_cli['Nome'].str.strip().str.casefold())
+        pedidos = st.session_state.pedidos
+        faltantes = pedidos[~pedidos.Cliente.str.strip().str.casefold().isin(cadastrados)]
+        nomes = sorted({n.strip() for n in faltantes.Cliente if n.strip()})
+        if nomes:
+            with st.expander(f'Clientes em pedidos sem cadastro ({len(nomes)})'):
+                escolhido = st.selectbox('Conferir nome do pedido', nomes)
+                contatos = faltantes.loc[faltantes.Cliente.str.strip() == escolhido, 'Contato']
+                telefone = st.selectbox('Contato para o cadastro', list(dict.fromkeys(contatos)) or [''])
+                if st.button('Criar somente o cadastro'):
+                    ok, mensagem, _ = sincronizar_dados_cliente(escolhido, telefone)
+                    if ok:
+                        st.rerun()
+                    st.error(mensagem)
         total = len(df_cli) if df_cli is not None else 0
         st.markdown(
             f"<div style='font-size:1.05rem; font-weight:800; color:#1f2937; margin-bottom:6px;'>"
@@ -249,9 +263,10 @@ def render():
         df_ord['Nome'] = df_ord['Nome'].fillna("").astype(str)
         df_ord = df_ord.sort_values('Nome', key=lambda s: s.str.lower())
 
-        termo = (busca_base or "").strip().lower()
+        from integridade import nome_busca
+        termo = nome_busca(busca_base or '')
         if termo:
-            df_ord = df_ord[df_ord['Nome'].str.lower().str.contains(termo, regex=False, na=False)]
+            df_ord = df_ord[df_ord['Nome'].map(nome_busca).str.contains(termo, regex=False, na=False)]
 
         df_ord = df_ord[df_ord['Nome'].str.strip() != ""]
 

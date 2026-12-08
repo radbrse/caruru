@@ -4,6 +4,7 @@ Operações de banco de dados (CSV): file locking, backup, carregar/salvar.
 
 import os
 import shutil
+from integridade import validar_pedidos, registrar_tabela, meta_local, atualizar_meta
 import time as time_module
 import pandas as pd
 from datetime import datetime, time
@@ -41,23 +42,14 @@ def restaurar_conjunto(df_pedidos, df_clientes, config):
     """Valida tudo primeiro e desfaz o conjunto se qualquer gravação falhar."""
     from pathlib import Path
     from config import ARQUIVO_CONFIG, salvar_config, validar_config
-    arquivos = [ARQUIVO_PEDIDOS, ARQUIVO_CLIENTES, ARQUIVO_CONFIG]
+    arquivos = [ARQUIVO_PEDIDOS, ARQUIVO_CLIENTES, ARQUIVO_CONFIG, '.caruru-integridade.json']
     try:
         config = validar_config(config)
         if not set(COLUNAS_PEDIDOS_OBRIGATORIAS).issubset(df_pedidos.columns):
             raise ValueError('Cabeçalho de pedidos incompleto')
         if not {'Nome', 'Contato', 'Observacoes'}.issubset(df_clientes.columns):
             raise ValueError('Cabeçalho de clientes incompleto')
-        datas = pd.to_datetime(df_pedidos['Data'], errors='coerce')
-        ids = pd.to_numeric(df_pedidos['ID_Pedido'], errors='coerce')
-        if datas.isna().any() or ids.isna().any() or ids.duplicated().any() or (ids <= 0).any() or (ids % 1 != 0).any():
-            raise ValueError('Pedidos com data ou ID inválido/duplicado')
-        for campo in ['Caruru', 'Bobo', 'Valor', 'Desconto', 'Entrada']:
-            if campo in df_pedidos:
-                valores = pd.to_numeric(df_pedidos[campo], errors='coerce')
-                import math
-                if valores.isna().any() or not valores.map(math.isfinite).all() or (valores < 0).any():
-                    raise ValueError(f'Valores inválidos em {campo}')
+        df_pedidos = validar_pedidos(df_pedidos)
         anteriores = {p: Path(p).read_bytes() if Path(p).exists() else None for p in arquivos}
         for p in arquivos:
             criar_backup_com_timestamp(p)
@@ -232,7 +224,7 @@ def importar_csv_externo(arquivo_upload, destino):
         except Exception:
             pass
 
-        df_novo = pd.read_csv(arquivo_upload)
+        df_novo = pd.read_csv(arquivo_upload, dtype=str, keep_default_na=False)
         if len(df_novo) > MAX_LINHAS:
             return False, f"❌ CSV com {len(df_novo):,} linhas excede o limite de {MAX_LINHAS:,}.", None
 
@@ -278,6 +270,8 @@ def importar_csv_externo(arquivo_upload, destino):
             logger.warning(f"Colunas extras detectadas no CSV (serão ignoradas): {', '.join(sorted(colunas_extras))}")
 
         df_novo = df_novo[todas_colunas]
+        if destino == 'Pedidos':
+            df_novo = validar_pedidos(df_novo)
 
         if os.path.exists(arquivo_destino):
             backup = criar_backup_com_timestamp(arquivo_destino)
@@ -288,6 +282,8 @@ def importar_csv_externo(arquivo_upload, destino):
             df_novo.to_csv(temp_file, index=False)
             shutil.move(temp_file, arquivo_destino)
 
+        if destino in ("Pedidos", "Clientes"):
+            registrar_tabela(arquivo_destino, df_novo)
         logger.info(f"CSV importado: {destino} ({len(df_novo)} registros)")
 
         registrar_alteracao(
@@ -345,7 +341,7 @@ def carregar_pedidos():
         return com_revisao(pd.DataFrame(columns=colunas_padrao), ARQUIVO_PEDIDOS)
 
     try:
-        df = pd.read_csv(ARQUIVO_PEDIDOS, dtype={'Contato': str})
+        df = validar_pedidos(pd.read_csv(ARQUIVO_PEDIDOS, dtype={'Contato': str}, keep_default_na=False))
 
         logger.info(f"📊 Dados carregados: {len(df)} pedidos, colunas: {list(df.columns)}")
 
@@ -354,20 +350,14 @@ def carregar_pedidos():
                 df[c] = None
                 logger.warning(f"⚠️ Coluna '{c}' não encontrada, adicionando como None")
 
-        df["Data"] = pd.to_datetime(df["Data"], errors="coerce").dt.date
+
         df["Hora"] = df["Hora"].apply(lambda x: validar_hora(x)[0])
         df["Hora_Entrega"] = df["Hora_Entrega"].apply(lambda x: validar_hora(x)[0] if pd.notna(x) and str(x).strip() else None)
 
         for col in ["Caruru", "Bobo", "Desconto", "Valor", "Entrada"]:
             df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
 
-        df['ID_Pedido'] = pd.to_numeric(df['ID_Pedido'], errors='coerce').fillna(0).astype(int)
-        if df['ID_Pedido'].duplicated().any():
-            logger.warning("IDs duplicados detectados, reindexando")
-            df['ID_Pedido'] = range(1, len(df) + 1)
-        elif not df.empty and df['ID_Pedido'].max() == 0:
-            logger.warning("IDs inválidos detectados, reindexando")
-            df['ID_Pedido'] = range(1, len(df) + 1)
+        df['ID_Pedido'] = pd.to_numeric(df['ID_Pedido']).astype(int)
 
         mapa = {
             "Pendente": "🔴 Pendente",
@@ -422,7 +412,14 @@ def salvar_pedidos(df, *, substituir=False):
             conferir_revisao(df, ARQUIVO_PEDIDOS, substituir)
             backup_path = criar_backup_com_timestamp(ARQUIVO_PEDIDOS)
 
-            salvar = df.copy()
+            salvar = validar_pedidos(df)
+            maior = int(pd.to_numeric(salvar.ID_Pedido).max()) if len(salvar) else 0
+            if backup_path and 'ultimo_id' not in meta_local():
+                anteriores = pd.read_csv(backup_path, usecols=['ID_Pedido'])
+                if len(anteriores):
+                    maior = max(maior, int(pd.to_numeric(anteriores.ID_Pedido).max()))
+            if maior > meta_local().get("ultimo_id", 0):
+                atualizar_meta(ultimo_id=maior)
 
             def _serializar_data(x):
                 if hasattr(x, 'strftime'):
@@ -487,6 +484,7 @@ def salvar_pedidos(df, *, substituir=False):
             temp_file = f"{ARQUIVO_PEDIDOS}.tmp"
             salvar.to_csv(temp_file, index=False)
             shutil.move(temp_file, ARQUIVO_PEDIDOS)
+            registrar_tabela(ARQUIVO_PEDIDOS, salvar)
 
             if os.path.exists(ARQUIVO_PEDIDOS):
                 tamanho = os.path.getsize(ARQUIVO_PEDIDOS)
@@ -529,6 +527,7 @@ def salvar_clientes(df, *, substituir=False):
             temp_file = f"{ARQUIVO_CLIENTES}.tmp"
             salvar.to_csv(temp_file, index=False)
             shutil.move(temp_file, ARQUIVO_CLIENTES)
+            registrar_tabela(ARQUIVO_CLIENTES, df)
 
             logger.info(f"Clientes salvos com sucesso: {len(df)} registros")
             return True
