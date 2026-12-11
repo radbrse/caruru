@@ -1,6 +1,6 @@
 import streamlit as st
 
-from ui import cabecalho, zebra
+from ui import cabecalho, zebra, paginar, mostrar_mais
 import pandas as pd
 
 from config import logger
@@ -250,10 +250,8 @@ def render():
             st.caption("Nenhum cliente encontrado para a busca.")
             return
 
-        # Teto de exibição para manter a tela rápida conforme a base cresce
-        CAP = 100
-        restantes = len(df_ord) - CAP
-        df_show = df_ord.head(CAP) if restantes > 0 else df_ord
+        # Lista em páginas para manter cada clique rápido conforme a base cresce
+        df_show, restantes = paginar(df_ord, "cli_limite")
 
         with st.container(key="lista_clientes"):
             for n, (i, c) in enumerate(df_show.iterrows()):
@@ -276,5 +274,4 @@ def render():
                         st.session_state.pop('cli_editando', None)
                         st.rerun()
 
-        if restantes > 0:
-            st.caption(f"Mais {restantes} cliente(s). Use a busca acima para encontrá-los.")
+        mostrar_mais("cli_limite", restantes)

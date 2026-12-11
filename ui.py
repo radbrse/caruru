@@ -143,6 +143,24 @@ def zebra(n):
     return "_listra" if n % 2 else ""
 
 
+PASSO_LISTA = 30
+
+
+def paginar(df, chave, passo=PASSO_LISTA):
+    """Primeiras linhas da lista; cada linha de pedido desenha ~10 elementos, então
+    centenas de linhas deixam cada clique lento no servidor e no navegador."""
+    limite = st.session_state.get(chave, passo)
+    return df.head(limite), max(0, len(df) - limite)
+
+
+def mostrar_mais(chave, restantes, passo=PASSO_LISTA):
+    if restantes > 0:
+        def _mais():
+            st.session_state[chave] = st.session_state.get(chave, passo) + passo
+        st.button(f"Mostrar mais {min(passo, restantes)} de {restantes}", icon=":material/expand_more:",
+                  key=f"{chave}_mais", on_click=_mais, use_container_width=True)
+
+
 def cabecalho(titulo, subtitulo=''):
     sub = f'<p>{subtitulo}</p>' if subtitulo else ''
     st.markdown(f'<div class="cab"><div><h1>{titulo}</h1>{sub}</div></div>', unsafe_allow_html=True)

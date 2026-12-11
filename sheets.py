@@ -2,6 +2,9 @@
 Integração com Google Sheets: conexão, sincronização, backup na nuvem.
 """
 
+import threading
+from contextlib import contextmanager
+
 import streamlit as st
 import pandas as pd
 from pathlib import Path
@@ -80,13 +83,34 @@ def obter_ou_criar_planilha(_client, nome_planilha="Cantinho do Caruru - Dados")
         logger.error(f"Erro ao obter/criar planilha: {e}", exc_info=True)
         return None
 
+_sync = threading.local()
+
+
+@contextmanager
+def _livro_da_sincronizacao(client):
+    """Durante um backup, todas as funções abaixo usam a mesma planilha com as abas
+    já listadas (copias.LivroMemo), em vez de buscar os metadados a cada aba."""
+    anterior = getattr(_sync, 'livro', None)
+    livro = obter_ou_criar_planilha(client)
+    _sync.livro = copias.LivroMemo(livro) if livro is not None else None
+    try:
+        yield _sync.livro
+    finally:
+        _sync.livro = anterior
+
+
+def _planilha(client):
+    livro = getattr(_sync, 'livro', None)
+    return livro if livro is not None else obter_ou_criar_planilha(client)
+
+
 # ==============================================================================
 # SALVAR / CARREGAR
 # ==============================================================================
 def salvar_no_sheets(client, nome_aba, df):
     """Salva DataFrame no Google Sheets."""
     try:
-        spreadsheet = obter_ou_criar_planilha(client)
+        spreadsheet = _planilha(client)
         if not spreadsheet:
             return False, "❌ Erro ao acessar planilha"
 
@@ -149,7 +173,7 @@ def salvar_no_sheets(client, nome_aba, df):
 def carregar_do_sheets(client, nome_aba):
     """Carrega DataFrame do Google Sheets."""
     try:
-        spreadsheet = obter_ou_criar_planilha(client)
+        spreadsheet = _planilha(client)
         if not spreadsheet:
             return None, "❌ Erro ao acessar planilha"
 
@@ -179,7 +203,7 @@ def carregar_do_sheets(client, nome_aba):
 # ==============================================================================
 def ler_config_negocio(client):
     """None significa chave ainda não migrada; erro de rede nunca significa default."""
-    planilha = obter_ou_criar_planilha(client)
+    planilha = _planilha(client)
     if planilha is None:
         raise RuntimeError('Planilha indisponível')
     try:
@@ -196,7 +220,7 @@ def ler_config_negocio(client):
 def salvar_config_negocio(client, config):
     from config import validar_config
     dados = validar_config(config)
-    planilha = obter_ou_criar_planilha(client)
+    planilha = _planilha(client)
     if planilha is None:
         raise RuntimeError('Planilha indisponível')
     try:
@@ -206,6 +230,11 @@ def salvar_config_negocio(client, config):
         ws.append_row(['Chave', 'Valor'])
     for i, row in enumerate(ws.get_all_records(), start=2):
         if str(row.get('Chave', '')).strip() == 'preco_base':
+            try:
+                if validar_config({'preco_base': row.get('Valor')}) == dados:
+                    return  # Já está gravado: nada a escrever nem a reconferir.
+            except (ValueError, KeyError, TypeError):
+                pass
             ws.update_cell(i, 2, str(dados['preco_base']))
             break
     else:
@@ -229,36 +258,39 @@ def sincronizar_com_sheets(modo='enviar'):
             for arquivo, tabela in [(ARQUIVO_PEDIDOS, df_pedidos), (ARQUIVO_CLIENTES, df_clientes)]:
                 if precisa_recuperar(arquivo, tabela):
                     raise ValueError('Base local ausente ou vazia sem confirmação. Recupere os dados antes do envio.')
-            planilha = obter_ou_criar_planilha(client)
-            if planilha is None:
-                raise ValueError('Planilha de backup indisponível.')
-            if copias.indice(planilha) is None:
-                # Preserva o backup anterior antes de tocar nas abas de uso diário.
-                p, msg_p = carregar_do_sheets(client, 'Pedidos')
-                c, msg_c = carregar_do_sheets(client, 'Clientes')
-                if p is None or c is None:
-                    raise ValueError(f'Backup anterior indisponível: {msg_p}; {msg_c}')
-                copias.conferir_legado(planilha, p, c)
-                from integridade import validar_pedidos
-                p = validar_pedidos(p)
-                if not {'Nome','Contato','Observacoes'}.issubset(c.columns):
-                    raise ValueError('Cabeçalho de clientes incompleto no backup anterior.')
-                copias.publicar(planilha, p, c, ler_config_negocio(client) or config)
-            resultados = []
-            for aba, df in [('Pedidos', df_pedidos), ('Clientes', df_clientes)]:
-                ok, msg = salvar_no_sheets(client, aba, df)
-                resultados.append(f'{aba}: {msg}')
-                if not ok:
-                    raise RuntimeError('Backup parcial: ' + '; '.join(resultados))
-            salvar_config_negocio(client, config)
-            copias.publicar(planilha, df_pedidos, df_clientes, config)
-            registrar_resultado_backup(True)
-            try:
-                ws = obter_ou_criar_planilha(client).worksheet('Backups_Log')
-                ws.append_row([agora_brasil().strftime('%Y-%m-%d %H:%M:%S'),
-                               'Backup confirmado', len(df_pedidos), len(df_clientes)])
-            except Exception as e:
-                logger.warning(f'Backup confirmado, mas log auxiliar indisponível: {e}')
+            with _livro_da_sincronizacao(client) as planilha:
+                if planilha is None:
+                    raise ValueError('Planilha de backup indisponível.')
+                meta = copias.indice(planilha)
+                if meta is None:
+                    # Preserva o backup anterior antes de tocar nas abas de uso diário.
+                    p, msg_p = carregar_do_sheets(client, 'Pedidos')
+                    c, msg_c = carregar_do_sheets(client, 'Clientes')
+                    if p is None or c is None:
+                        raise ValueError(f'Backup anterior indisponível: {msg_p}; {msg_c}')
+                    copias.conferir_legado(planilha, p, c)
+                    from integridade import validar_pedidos
+                    p = validar_pedidos(p)
+                    if not {'Nome','Contato','Observacoes'}.issubset(c.columns):
+                        raise ValueError('Cabeçalho de clientes incompleto no backup anterior.')
+                    meta = copias.publicar(planilha, p, c, ler_config_negocio(client) or config, None)
+                resultados = []
+                for aba, df in [('Pedidos', df_pedidos), ('Clientes', df_clientes)]:
+                    ok, msg = salvar_no_sheets(client, aba, df)
+                    resultados.append(f'{aba}: {msg}')
+                    if not ok:
+                        raise RuntimeError('Backup parcial: ' + '; '.join(resultados))
+                salvar_config_negocio(client, config)
+                if meta is None:
+                    copias.publicar(planilha, df_pedidos, df_clientes, config)
+                else:
+                    copias.publicar(planilha, df_pedidos, df_clientes, config, meta)
+                registrar_resultado_backup(True)
+                try:
+                    planilha.worksheet('Backups_Log').append_row(
+                        [agora_brasil().strftime('%Y-%m-%d %H:%M:%S'), 'Backup confirmado', len(df_pedidos), len(df_clientes)])
+                except Exception as e:
+                    logger.warning(f'Backup confirmado, mas log auxiliar indisponível: {e}')
             return True, 'Pedidos, clientes e preço base confirmados no Sheets.'
         if modo in ('receber', 'recuperar'):
             planilha = obter_ou_criar_planilha(client)

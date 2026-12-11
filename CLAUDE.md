@@ -1,8 +1,14 @@
 # Cantinho do Caruru — Documentação Técnica
 
-Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.5**.
+Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.6**.
 
 ---
+
+## Desempenho 21.6 (11/12/2026)
+
+- Cada gravação dispara `sincronizar_com_sheets('enviar')`, que roda dentro da trava e é a parte lenta de um clique (cada chamada ao Google leva centenas de ms). No gspread, `planilha.worksheet(nome)` busca os metadados a cada uso; durante o backup use a planilha de `_livro_da_sincronizacao` (`copias.LivroMemo`, uma listagem de abas por backup) e `_planilha(client)` nas funções de dados. `publicar(..., anterior)` reaproveita o índice já lido; `salvar_config_negocio` não regrava preço igual. Resultado: ~25 → ~13 chamadas por gravação (leituras 16 → 5), com as mesmas conferências de releitura.
+- Listas longas em páginas (`ui.paginar` / `ui.mostrar_mais`, 30 linhas): Gerenciar, Histórico e Clientes. "Selecionar todos" do Histórico marca só as linhas exibidas.
+- Para medir: Sheets falso que conta chamadas e `AppTest` cronometrando cada tela com 200–800 pedidos.
 
 ## Listas 21.5 (08/12/2026)
 

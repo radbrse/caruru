@@ -9,7 +9,7 @@ from database import salvar_pedidos, carregar_pedidos, registrar_alteracao
 from sheets import sincronizar_automaticamente
 from pedidos import atualizar_pedido
 from financeiro import resumo_pagamento, totais_financeiros
-from ui import cartao, zebra
+from ui import cartao, zebra, paginar, mostrar_mais
 from utils import (
     formatar_valor_br, get_status_badge, get_pagamento_badge, get_saldo_html, get_whatsapp_link,
     cliente_html, descrever_itens,
@@ -115,8 +115,9 @@ def render():
         except Exception as e:
             logger.warning(f"Erro ao ordenar histórico: {e}")
 
-        # IDs visíveis (após filtros + ordenação) — usados pelos callbacks de seleção
-        ids_entregues = df_entregues['ID_Pedido'].tolist()
+        # Só as linhas exibidas entram em "Selecionar todos": nada some sem ter sido visto.
+        pagina, restantes = paginar(df_entregues, "hist_limite")
+        ids_entregues = pagina['ID_Pedido'].tolist()
 
         def _sel_todos():
             for id_ in ids_entregues:
@@ -233,8 +234,9 @@ def render():
                     alinhar = ' style="text-align:right"' if rotulo == "Valor" else ''
                     col.markdown(f'<div class="th"{alinhar}>{rotulo}</div>', unsafe_allow_html=True)
             with st.container(key="lista_historico"):
-                for n, (_, pedido) in enumerate(df_entregues.iterrows()):
+                for n, (_, pedido) in enumerate(pagina.iterrows()):
                     _linha(pedido, n)
+            mostrar_mais("hist_limite", restantes)
 
 
 def _linha(pedido, n):
