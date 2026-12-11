@@ -8,7 +8,6 @@ Lê os pedidos do dia seguinte no Google Sheets e envia resumo via Telegram.
 import os
 import json
 import sys
-import requests
 import gspread
 from google.oauth2.service_account import Credentials
 from datetime import datetime, timedelta, date
@@ -80,7 +79,7 @@ def validar_secrets() -> tuple[str, str, str]:
         sys.exit(1)
 
     print(f"   ✅ GCP_SERVICE_ACCOUNT — JSON válido (projeto: {gcp_dict.get('project_id')})")
-    print(f"   ✅ TELEGRAM_BOT_TOKEN — formato OK")
+    print("   ✅ TELEGRAM_BOT_TOKEN — formato OK")
     print(f"   ✅ TELEGRAM_CHAT_ID — {_mascarar(cid)}")
     return gcp, tok, cid
 
@@ -278,7 +277,7 @@ def main():
     resultado = enviar_telegram(token, chat_id, mensagem)
     msg_id = resultado.get("result", {}).get("message_id", "?")
     gh_notice(f"Mensagem enviada com sucesso! Message ID: {msg_id}")
-    print(f"✅ Sucesso!")
+    print("✅ Sucesso!")
 
     # Marca como enviado hoje apenas em disparos automáticos
     # (manuais não devem bloquear o envio automático do mesmo dia)

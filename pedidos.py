@@ -65,7 +65,10 @@ def criar_pedido(cliente, caruru, bobo, data, hora, status, pagamento, contato, 
     df_p = carregar_pedidos()
     from config import ARQUIVO_PEDIDOS, ARQUIVO_CLIENTES
     from integridade import ultimo_id_registrado, precisa_recuperar
-    if precisa_recuperar(ARQUIVO_PEDIDOS, df_p) or precisa_recuperar(ARQUIVO_CLIENTES, carregar_clientes()):
+    import banco
+    # No banco nada hiberna: não há o que recuperar (e evita ler todos os clientes).
+    if not banco.ativo() and (precisa_recuperar(ARQUIVO_PEDIDOS, df_p)
+                              or precisa_recuperar(ARQUIVO_CLIENTES, carregar_clientes())):
         return None, ['Base incompleta. Abra uma nova sessão para recuperar os dados antes de cadastrar.'], avisos
     nid = max(gerar_id_sequencial(df_p), ultimo_id_registrado() + 1)
     try:
@@ -199,7 +202,7 @@ def atualizar_pedido(id_pedido, campos_atualizar):
                 pass
 
         if not salvar_pedidos(df):
-            return False, f"❌ ERRO: Não foi possível salvar as alterações. Tente novamente."
+            return False, "❌ ERRO: Não foi possível salvar as alterações. Tente novamente."
 
         st.session_state.pedidos = carregar_pedidos()
         # Inclui efeitos derivados (total recalculado/entrada limitada), após commit.
@@ -247,7 +250,7 @@ def excluir_pedido(id_pedido, motivo=""):
         df_atualizado = df[~mask].reset_index(drop=True)
 
         if not salvar_pedidos(df_atualizado):
-            return False, f"❌ ERRO: Não foi possível excluir o pedido. Tente novamente."
+            return False, "❌ ERRO: Não foi possível excluir o pedido. Tente novamente."
 
         st.session_state.pedidos = carregar_pedidos()
 
@@ -361,13 +364,13 @@ def sincronizar_dados_cliente(nome_cliente, contato, nome_cliente_antigo=None, o
                     alterado, tipo_operacao, mensagem = True, 'atualizado', 'Cadastro atualizado.'
 
         if alterado:
-            logger.info(f"💾 SALVANDO alterações no banco de clientes...")
+            logger.info("💾 SALVANDO alterações no banco de clientes...")
 
             df_clientes.attrs = revisao_clientes
             if salvar_clientes(df_clientes):
                 for args, kwargs in eventos_cliente:
                     registrar_alteracao(*args, **kwargs)
-                logger.info(f"✅ Banco de clientes salvo com sucesso!")
+                logger.info("✅ Banco de clientes salvo com sucesso!")
 
                 st.session_state.clientes = carregar_clientes()
                 logger.info(f"🔄 Session state de clientes recarregado. Total: {len(st.session_state.clientes)} clientes")

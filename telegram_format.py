@@ -138,5 +138,5 @@ def formatar_mensagem(pedidos, data_alvo: date, rotulo_data: str = "Pedidos") ->
         f"🥘 Caruru: {total_caruru} kg  |  🦐 Bobó: {total_bobo} kg\n"
         f"💰 Total: {brl(total_valor)}\n"
         + (f"💸 A receber: {brl(total_pendente)}\n" if total_pendente > 0 else "")
-        + f"\n👥 Clientes:\n" + "\n\n".join(linhas)
+        + "\n👥 Clientes:\n" + "\n\n".join(linhas)
     )

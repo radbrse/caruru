@@ -32,8 +32,11 @@ def main():
     if not os.environ.get("GCP_SERVICE_ACCOUNT", "").strip():
         gh("error", "GCP_SERVICE_ACCOUNT não configurado nos secrets do GitHub.")
         return 1
-    from sheets import sincronizar_com_sheets
+    from sheets import sincronizar_com_sheets, COPIA_EM_ANDAMENTO
     ok, msg = sincronizar_com_sheets("enviar")
+    if not ok and msg == COPIA_EM_ANDAMENTO:
+        gh("notice", "O app está fazendo a cópia agora (botão 'Confirmar backup agora'); nada a fazer.")
+        return 0
     gh("notice" if ok else "error", msg)
     return 0 if ok else 1
 

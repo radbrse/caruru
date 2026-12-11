@@ -100,6 +100,11 @@ def test_legado_divergente_e_copia_alterada(nuvem):
     assert sheets.sincronizar_com_sheets()[0]
     meta = copias_sheets.indice(nuvem)
     nuvem[f"Backup_Dados_{meta['slot']}"].linhas.pop()
+    # A base precisa estar à frente da cópia: igual a ela, no banco não há o que restaurar.
+    import database
+    p = database.carregar_pedidos()
+    p.loc[0, 'Observacoes'] = 'depois da cópia'
+    assert database.salvar_pedidos(p)
     assert not sheets.sincronizar_com_sheets('receber')[0]
 
 

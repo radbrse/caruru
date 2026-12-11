@@ -9,7 +9,6 @@ from ui import cabecalho
 import pandas as pd
 import os
 import time as time_module
-import requests
 from datetime import timedelta
 
 from config import (
@@ -19,7 +18,6 @@ from config import (
 )
 from database import (
     carregar_pedidos, carregar_clientes,
-    salvar_pedidos, salvar_clientes,
     listar_backups, restaurar_backup, limpar_backups_por_data,
     importar_csv_externo, carregar_historico, limpar_historico
 )
@@ -27,8 +25,7 @@ from sheets import (
     GSPREAD_AVAILABLE,
     conectar_google_sheets, obter_ou_criar_planilha,
     sincronizar_com_sheets, verificar_status_sheets,
-    carregar_do_sheets, salvar_no_sheets,
-    ler_hora_notificacao, salvar_hora_notificacao,
+    carregar_do_sheets, ler_hora_notificacao, salvar_hora_notificacao,
     ler_ultima_data_envio, resetar_ultima_data_envio,
 )
 from telegram_format import formatar_mensagem
@@ -165,7 +162,7 @@ def render():
                         st.markdown("**Resumo da Restauração:**")
                         st.write(f"- **Arquivo:** {origem_selecionada}")
                         st.write(f"- **Versão:** {backup_selecionado_label}")
-                        st.write(f"- **Ação:** Um backup de segurança do arquivo atual será criado antes da restauração")
+                        st.write("- **Ação:** Um backup de segurança do arquivo atual será criado antes da restauração")
 
                         confirmar = st.checkbox(
                             "✅ Confirmo que desejo restaurar este backup",
@@ -369,11 +366,28 @@ def render():
                                 st.error(msg)
 
                 with col2:
+                    import banco
+                    from storage import copia_sheets_do_banco
+                    modo_banco = banco.ativo()
+                    igual, data_copia = copia_sheets_do_banco() if modo_banco else (False, None)
                     if st.button("📥 Baixar do Sheets ⚠️", use_container_width=True, key='preparar_restore'):
                         st.session_state['confirmar_restore_sheets'] = True
-                    if st.session_state.get('confirmar_restore_sheets', False):
-                        st.warning("⚠️ **ATENÇÃO:** Isso substituirá seus dados locais!")
-                        confirmar_download = st.checkbox("Confirmo que quero sobrescrever dados locais", key='aceitar_restore')
+                    if st.session_state.get('confirmar_restore_sheets', False) and modo_banco and igual:
+                        st.info(f"A cópia no Sheets ({data_copia}) é igual ao banco: não há o que restaurar.")
+                        if st.button('Fechar', key='cancelar_restore'):
+                            st.session_state['confirmar_restore_sheets'] = False
+                            st.rerun()
+                    elif st.session_state.get('confirmar_restore_sheets', False):
+                        if modo_banco:
+                            # O banco é a base principal; a cópia no Sheets pode estar até 1 h atrás.
+                            st.error(f"**Isto substitui os pedidos do banco pela cópia do Sheets de "
+                                     f"{data_copia or 'data desconhecida'}.** Tudo o que foi criado ou alterado "
+                                     "depois disso será perdido. Use só se o banco estiver com dados errados.")
+                            rotulo = f"Entendo que as alterações depois de {data_copia or 'a cópia'} serão perdidas"
+                        else:
+                            st.warning("⚠️ **ATENÇÃO:** Isso substituirá seus dados locais!")
+                            rotulo = "Confirmo que quero sobrescrever dados locais"
+                        confirmar_download = st.checkbox(rotulo, key='aceitar_restore')
 
                         if st.button("✅ CONFIRMAR DOWNLOAD", disabled=not confirmar_download, key='confirmar_restore_exec'):
                             with st.spinner("Baixando dados..."):
@@ -455,7 +469,7 @@ def render():
                     if client:
                         spreadsheet = obter_ou_criar_planilha(client)
                         if spreadsheet:
-                            st.markdown(f"**📊 Sua Planilha:**")
+                            st.markdown("**📊 Sua Planilha:**")
                             st.markdown(f"[🔗 Abrir no Google Sheets](https://docs.google.com/spreadsheets/d/{spreadsheet.id})")
                 except Exception as e:
                     logger.debug(f"Erro ao exibir link da planilha: {e}")
@@ -498,7 +512,7 @@ def render():
         st.markdown("**🔍 Status da Configuração:**")
 
         if telegram_ok:
-            st.success(f"✅ TELEGRAM_BOT_TOKEN — configurado")
+            st.success("✅ TELEGRAM_BOT_TOKEN — configurado")
             st.success(f"✅ TELEGRAM_CHAT_ID — {cid}")
         else:
             if not tok:

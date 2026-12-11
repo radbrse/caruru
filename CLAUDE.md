@@ -13,6 +13,16 @@ Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Strea
 - No modo banco o clique não chama o Google: `sincronizar_automaticamente` só marca `🗄️ BANCO`. A cópia no Sheets roda em `backup_sheets.py` (workflow `backup_sheets.yml`, de hora em hora, só quando a assinatura mudou) e no botão "Confirmar backup agora". `carregar_instantaneo()` lê dados + assinatura juntos; `registrar_resultado_backup(..., assinatura=)` grava a da cópia enviada (em `app_meta.backup_sheets`). `estado_backup` no banco: verde se a cópia é recente (≤ 3 h), amarelo se atrasada, vermelho se a última falhou.
 - `notificador.py` lê os pedidos do banco quando `SUPABASE_DB_URL` existe (o Sheets pode estar 1 h atrasado) e volta ao Sheets se o banco não responder. Os jobs mantêm o projeto grátis ativo (pausa após 7 dias sem uso).
 - Desempenho no banco: cada consulta atravessa a rede (Streamlit Cloud → pooler nos EUA). `app_meta` (preço, revisões, estado da cópia) é lida de uma vez e fica em memória (`banco._metas_atuais`, `CACHE_META_SEGUNDOS = 30`); `_gravar_meta` invalida após o commit, então gravações do app valem na hora. Use `banco.ler_meta`/`assinatura` só para exibição; valor exato (revisão, último número) se lê com `_meta(cur, ...)` dentro da transação. Trocar de tela não deve abrir transação: nada de ler tabelas inteiras no `render()` (o ZIP do Gerenciar é um callable do `download_button`).
+- Auditoria 11/12/2026:
+  - **Sessões se atualizam sozinhas:** `app._atualizar_se_mudou` compara `df.attrs['revisao_arquivo']` com `database.revisao_atual()` (no banco, vem da memória; no arquivo, é o hash do CSV) e recarrega só a tabela que mudou. Um pedido lançado em outro aparelho aparece no próximo clique.
+  - **Leituras com foto única:** `ler_pedidos`/`ler_clientes` usam `transacao(somente_leitura=True)` (repeatable read).
+  - **"Baixar do Sheets" no banco:**
+    - mostra a data da cópia e avisa que o que veio depois se perde;
+    - se a cópia é igual ao banco (`storage.copia_sheets_do_banco`), não restaura nada.
+  - **Envio ao Sheets com reserva** (`banco.reservar_copia`, linha `copia_sheets` em `app_meta`, vence em 10 min):
+    - o botão do app e o job do GitHub nunca escrevem ao mesmo tempo;
+    - quem chega depois recebe `sheets.COPIA_EM_ANDAMENTO`, sem registrar falha.
+  - **Erro de conexão:** o `PoolTimeout` mostra a causa real (`banco._motivo_conexao`, com dica em português e a senha mascarada).
 - Testes: `CARURU_MODO_TESTE=banco` roda a suíte inteira contra Postgres (pgserver local ou `TEST_DATABASE_URL` no CI); `@pytest.mark.somente_arquivo` marca cenários de hibernação/arquivo. `tests/test_banco.py` cobre migração, conflito, atomicidade, backup agendado e notificador. Passo a passo de ativação: `docs/SUPABASE.md`.
 
 ## Desempenho 21.6 (11/12/2026)

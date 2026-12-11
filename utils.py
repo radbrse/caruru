@@ -17,8 +17,8 @@ def safe_html(texto):
     return html.escape(str(texto), quote=True)
 
 from config import (
-    logger, FUSO_BRASIL, agora_brasil, hoje_brasil,
-    OPCOES_STATUS, OPCOES_PAGAMENTO, obter_preco_base
+    logger, hoje_brasil,
+    obter_preco_base
 )
 
 # ==============================================================================
@@ -188,7 +188,7 @@ def validar_hora(hora):
 
         return time(12, 0), f"⚠️ Hora '{hora}' inválida. Usando 12:00."
     except Exception as e:
-        return time(12, 0), f"⚠️ Erro na hora: usando 12:00."
+        return time(12, 0), "⚠️ Erro na hora: usando 12:00."
 
 def limpar_hora_rigoroso(h):
     """Limpa hora de forma rigorosa (compatibilidade)."""

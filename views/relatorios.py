@@ -2,12 +2,11 @@ import streamlit as st
 
 from ui import cabecalho
 import pandas as pd
-from datetime import date, timedelta
+from datetime import timedelta
 
-from config import logger, hoje_brasil, obter_preco_base
-from utils import formatar_valor_br, calcular_total
+from config import hoje_brasil, obter_preco_base
+from utils import formatar_valor_br
 from pdf import gerar_relatorio_pdf, gerar_recibo_pdf, gerar_orcamento_pdf
-from database import carregar_pedidos
 
 
 def render():
