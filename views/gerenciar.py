@@ -23,7 +23,7 @@ from utils import (
 _DIAS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
 
 # Proporções das colunas: número, cliente, entrega, valor, status, ações.
-_COLUNAS = [0.5, 2.4, 0.85, 1.2, 1.35, 0.9]
+_COLUNAS = [0.62, 2.4, 0.85, 1.2, 1.35, 0.9]
 
 # Filtros de característica: rótulo -> (coluna, valor esperado).
 _CARACTERISTICAS = {

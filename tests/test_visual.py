@@ -216,3 +216,23 @@ def test_tela_nova_com_modulo_antigo_em_memoria(tmp_path, monkeypatch):
     assert not at.exception
     assert '3 kg de caruru' in _texto(at)
     assert hasattr(sys.modules['ui'], 'paginar')
+
+
+def test_linhas_no_celular_sem_sobreposicao_e_listra_visivel():
+    """Android/Chrome: o margin-bottom:-16px do Streamlit fazia um bloco subir sobre o outro.
+    A listra precisa se distinguir do fundo do tema (antes: contraste 1,02, invisível)."""
+    import re
+    import ui
+    for chave in ('linha_', 'clirow_'):
+        regra = f'[class*="st-key-{chave}"] [data-testid="stMarkdownContainer"]'
+        assert re.search(re.escape(regra) + r'[^{]*\{margin-bottom:0\}', ui._CSS), chave
+    css = ui._CSS.replace(' ', '')
+
+    def lum(hexa):
+        canais = [int(hexa[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        canais = [c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4 for c in canais]
+        return .2126 * canais[0] + .7152 * canais[1] + .0722 * canais[2]
+    listra = re.search(r'_listra"\]\{background:(#[0-9A-Fa-f]{6})', css).group(1)
+    tema = Path(__file__).resolve().parents[1].joinpath('.streamlit', 'config.toml').read_text(encoding='utf-8')
+    fundo = re.search(r'^backgroundColor = "(#[0-9A-Fa-f]{6})"', tema, re.M).group(1)
+    assert (lum(fundo) + .05) / (lum(listra) + .05) >= 1.08

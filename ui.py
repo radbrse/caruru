@@ -60,13 +60,18 @@ section[data-testid="stSidebar"]{background:linear-gradient(180deg,#C94308 0%,#A
 [class*="st-key-lista_"]{gap:0}
 [class*="st-key-lista_"] [data-testid="stExpander"],[class*="st-key-lista_"] [data-testid="stAlert"],[class*="st-key-lista_"] [data-testid="stForm"]{margin:.45rem 0}
 [class*="st-key-linha_"],[class*="st-key-clirow_"]{padding:.5rem .65rem;border-radius:12px}
-[class*="st-key-"][class*="_listra"]{background:#FBF3EC}
+[class*="st-key-"][class*="_listra"]{background:#F4E8DD}
+/* O Streamlit compensa a margem do último parágrafo com margin-bottom:-16px no bloco de texto.
+   Os blocos das linhas (cliente, valor, selos) não têm essa margem: no celular, com as colunas
+   quebradas em várias linhas, o bloco seguinte subia 16px sobre o anterior (Chrome/Android). */
+[class*="st-key-linha_"] [data-testid="stMarkdownContainer"],[class*="st-key-clirow_"] [data-testid="stMarkdownContainer"]{margin-bottom:0}
+[class*="st-key-linha_"] [data-testid="stMarkdownContainer"] p:last-child,[class*="st-key-clirow_"] [data-testid="stMarkdownContainer"] p:last-child{margin-bottom:0}
 [class*="st-key-linha_"]:hover,[class*="st-key-clirow_"]:hover{background:#FFEFE3}
 .th{font-size:13.5px;font-weight:800;color:#6B5A50}
 .cli strong{display:block;font-size:16px;line-height:1.3}
 .cli small{display:block;font-size:14px;color:#6B5A50;line-height:1.35}
 .cli .meta{display:none;font-size:13.5px;color:#6B5A50;font-weight:700}
-.idp{font-weight:800;color:#6B5A50;font-variant-numeric:tabular-nums}
+.idp{font-weight:800;color:#6B5A50;font-variant-numeric:tabular-nums;white-space:nowrap}
 .horap{font-weight:800;font-variant-numeric:tabular-nums}
 .horap small{display:block;font-weight:700;color:#6B5A50;font-size:13.5px;white-space:nowrap}
 .valor{text-align:right;line-height:1.35}

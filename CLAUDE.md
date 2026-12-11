@@ -35,7 +35,8 @@ Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Strea
 ## Listas 21.5 (08/12/2026)
 
 - Pedidos do dia, Gerenciar tudo e Histórico usam a mesma linha de pedido: número, cliente com itens em kg (`utils.descrever_itens` / `utils.cliente_html`), entrega, valor com saldo (`get_saldo_html`), status e ações com ícones. Unidade sempre **kg** (nunca "un." ou "potes").
-- Listras: a chave da linha recebe `ui.zebra(n)` (sufixo `_listra` nas ímpares) e as linhas ficam num `st.container(key="lista_*")`; vale também para a lista de clientes (`clirow_*`).
+- Listras: a chave da linha recebe `ui.zebra(n)` (sufixo `_listra` nas ímpares) e as linhas ficam num `st.container(key="lista_*")`; vale também para a lista de clientes (`clirow_*`). Cor `#F4E8DD`: contraste ≥ 1,08 com o fundo do tema, conferido em `test_visual` (a antiga `#FBF3EC` era invisível no celular).
+- Celular (Chrome/Android): o Streamlit põe `margin-bottom:-16px` no `stMarkdownContainer` para compensar o `<p>` final. Os blocos HTML das linhas não têm esse `<p>`, e com as colunas quebradas um bloco subia sobre o outro. Dentro de `linha_*`/`clirow_*` a margem é zerada. O Safari do iPhone não mostrava o problema; teste no navegador interno em 375 px.
 - Gerenciar e Histórico trocaram `st.metric` por `ui.cartao` (quantidades neutras, dinheiro verde, a receber vermelho). A busca do Gerenciar ignora acentos e aceita número do pedido. Filtros sem emoji (chaves `_v2`).
 
 ## Visual 21.3 (08/12/2026)

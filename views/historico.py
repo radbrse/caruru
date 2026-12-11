@@ -18,7 +18,7 @@ from utils import (
 _DIAS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
 
 # Proporções das colunas: seleção, número, cliente, entrega, valor, ações.
-_COLUNAS = [0.32, 0.5, 2.4, 1.0, 1.2, 0.9]
+_COLUNAS = [0.32, 0.62, 2.4, 1.0, 1.2, 0.9]
 
 _ORDENS = {
     "Data (mais recente)": (['Data', '_h'], [False, True]),
