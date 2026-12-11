@@ -165,3 +165,54 @@ def test_boot_pela_tela(nuvem, monkeypatch):
     assert not at.exception
     assert len(at.session_state['clientes']) == len(at.session_state['pedidos']) == 1
     assert any('Base disponível' in item.value for item in at.info)
+
+
+def test_backup_lista_as_abas_uma_vez_e_continua_recuperavel(nuvem, monkeypatch):
+    """Cada planilha.worksheet() custa uma ida ao Google; o backup lista as abas uma vez só."""
+    import sheets, database, config
+    buscas = []
+    monkeypatch.setattr(Livro, 'worksheets', lambda self: list(self.values()), raising=False)
+    original = Livro.worksheet
+    monkeypatch.setattr(Livro, 'worksheet', lambda self, nome: buscas.append(nome) or original(self, nome))
+    for aba in nuvem.values():
+        aba.title = next(n for n, a in nuvem.items() if a is aba)
+    _add = Livro.add_worksheet
+
+    def add(self, nome, **kwargs):
+        ws = _add(self, nome, **kwargs)
+        ws.title = nome
+        return ws
+    monkeypatch.setattr(Livro, 'add_worksheet', add)
+
+    for _ in range(2):
+        p = database.carregar_pedidos()
+        p.loc[0, 'Observacoes'] = f'Alteração {_}'
+        assert database.salvar_pedidos(p)
+        ok, msg = sheets.sincronizar_com_sheets()
+        assert ok, msg
+    assert buscas == []
+    Path(config.ARQUIVO_PEDIDOS).unlink()
+    Path(config.ARQUIVO_CLIENTES).unlink()
+    assert sheets.sincronizar_com_sheets('recuperar')[0]
+    assert database.carregar_pedidos().iloc[0].Observacoes == 'Alteração 1'
+
+
+def test_preco_igual_nao_regrava_config(ambiente, monkeypatch):
+    import sheets
+    escritas = []
+
+    class WS:
+        rows = [{'Chave': 'preco_base', 'Valor': '70'}]
+        def get_all_records(self): return self.rows
+        def update_cell(self, linha, col, valor):
+            escritas.append((linha, col, valor))
+            self.rows[linha - 2]['Valor'] = valor
+        def append_row(self, row): escritas.append(row)
+
+    class Book:
+        def worksheet(self, name): return WS()
+    monkeypatch.setattr(sheets, 'obter_ou_criar_planilha', lambda *a: Book())
+    sheets.salvar_config_negocio(object(), {'preco_base': 70})
+    assert escritas == []
+    sheets.salvar_config_negocio(object(), {'preco_base': 75})
+    assert escritas == [(2, 2, '75.0')]

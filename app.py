@@ -1,6 +1,6 @@
 """
 Sistema de Gestão de Pedidos - Cantinho do Caruru
-Versão 21.5 - Listas de pedidos unificadas (kg, saldo, listras) em Gerenciar e Histórico
+Versão 21.6 - Backup com menos idas ao Google Sheets e listas longas em páginas
 
 Módulos:
   config.py    - Constantes, logger, configurações

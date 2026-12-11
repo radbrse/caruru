@@ -15,7 +15,7 @@ from database import salvar_pedidos, carregar_pedidos
 from financeiro import resumo_pagamento, totais_financeiros
 from integridade import nome_busca
 from pedidos import atualizar_pedido, excluir_pedido
-from ui import cabecalho, cartao, zebra
+from ui import cabecalho, cartao, zebra, paginar, mostrar_mais
 from utils import (
     formatar_valor_br, get_status_badge, get_pagamento_badge, get_saldo_html, get_whatsapp_link, gerar_link_whatsapp,
     cliente_html, descrever_itens
@@ -399,9 +399,11 @@ def render():
                     for col, rotulo in zip(st.columns(_COLUNAS), ["Pedido", "Cliente", "Entrega", "Valor", "Status", "Ações"]):
                         alinhar = ' style="text-align:right"' if rotulo == "Valor" else ''
                         col.markdown(f'<div class="th"{alinhar}>{rotulo}</div>', unsafe_allow_html=True)
+                pagina, restantes = paginar(df_view, "ger_limite")
                 with st.container(key="lista_gerenciar"):
-                    for n, (_, pedido) in enumerate(df_view.iterrows()):
+                    for n, (_, pedido) in enumerate(pagina.iterrows()):
                         _linha(pedido, n)
+                mostrar_mais("ger_limite", restantes)
 
         st.divider()
 

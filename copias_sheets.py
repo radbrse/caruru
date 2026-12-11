@@ -9,6 +9,46 @@ from config import agora_brasil
 from integridade import meta_local
 
 
+class LivroMemo:
+    """Planilha com as abas lidas uma vez por sincronização.
+
+    No gspread, cada planilha.worksheet(nome) busca os metadados de novo (uma ida
+    ao Google). Um backup pedia ~10 dessas buscas; aqui é uma só. As leituras e
+    gravações de dados continuam indo direto ao Sheets, com as mesmas conferências.
+    """
+
+    def __init__(self, livro):
+        self._livro = livro
+        self._abas = None
+        self._completo = False
+
+    def _carregar(self):
+        if self._abas is None:
+            self._abas = {}
+            listar = getattr(self._livro, 'worksheets', None)
+            if callable(listar):
+                self._abas = {ws.title: ws for ws in listar()}
+                self._completo = True
+
+    def worksheet(self, nome):
+        self._carregar()
+        if nome not in self._abas:
+            if self._completo:
+                raise gspread.WorksheetNotFound(nome)
+            self._abas[nome] = self._livro.worksheet(nome)
+        return self._abas[nome]
+
+    def add_worksheet(self, *args, **kwargs):
+        self._carregar()
+        ws = self._livro.add_worksheet(*args, **kwargs)
+        nome = kwargs.get('title') or (args[0] if args else getattr(ws, 'title', None))
+        self._abas[nome] = ws
+        return ws
+
+    def __getattr__(self, nome):
+        return getattr(self._livro, nome)
+
+
 def aba(planilha, nome, criar=False):
     try:
         return planilha.worksheet(nome)
@@ -33,8 +73,14 @@ def indice(planilha):
     return meta
 
 
-def publicar(planilha, pedidos, clientes, config):
-    anterior = indice(planilha)
+_LER = object()
+
+
+def publicar(planilha, pedidos, clientes, config, anterior=_LER):
+    """Grava a cópia no slot livre e só então aponta o índice para ela.
+    `anterior` evita reler o índice quando quem chama acabou de lê-lo."""
+    if anterior is _LER:
+        anterior = indice(planilha)
     slot = 1 - anterior['slot'] if anterior else 0
     linhas = []
     for tabela in (pedidos, clientes):
@@ -56,6 +102,7 @@ def publicar(planilha, pedidos, clientes, config):
     aba(planilha, 'Backup_Indice', criar=True).update(range_name='A1', values=[[json.dumps(meta)]], raw=True)
     if indice(planilha) != meta:
         raise ValueError('O Sheets não confirmou o índice do backup.')
+    return meta
 
 
 def ler(planilha, meta):

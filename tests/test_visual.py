@@ -181,3 +181,21 @@ def test_historico_mostra_kg_e_reverte(tmp_path, monkeypatch):
     at.button(key='sim_reverter_1').click().run()
     assert not at.exception
     assert at.session_state['pedidos'].set_index('ID_Pedido').loc[1, 'Status'] == '🔴 Pendente'
+
+
+def test_listas_longas_em_paginas(tmp_path, monkeypatch):
+    pedidos = [_pedido(i, f'Cliente {i}', '🔴 Pendente') for i in range(1, 41)]
+    pedidos += [_pedido(100 + i, f'Antigo {i}', '✅ Entregue', pagamento='PAGO') for i in range(35)]
+    at = _app(tmp_path, monkeypatch, pedidos)
+    at.run()
+    at.radio(key='menu_tela').set_value('gerenciar').run()
+    assert len([b for b in at.button if b.key and b.key.startswith('ver_all_')]) == 30
+    at.button(key='ger_limite_mais').click().run()
+    assert len([b for b in at.button if b.key and b.key.startswith('ver_all_')]) == 40
+    assert not [b for b in at.button if b.key == 'ger_limite_mais']
+
+    at.radio(key='menu_tela').set_value('hist').run()
+    assert len(at.checkbox) == 30
+    at.button(key='btn_sel_todos_hist').click().run()
+    assert sum(c.value for c in at.checkbox) == 30  # só as linhas exibidas
+    assert any('Excluir 30 selecionado(s)' in b.label for b in at.button)
