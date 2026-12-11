@@ -1,12 +1,13 @@
 """
 Sistema de Gestão de Pedidos - Cantinho do Caruru
-Versão 21.6 - Backup com menos idas ao Google Sheets e listas longas em páginas
+Versão 21.7 - Supabase (Postgres) como base principal; Sheets vira cópia de hora em hora
 
 Módulos:
   config.py    - Constantes, logger, configurações
   auth.py      - Sistema de login
   utils.py     - Validações, formatação, badges
-  database.py  - File locking, CSV, backups, histórico
+  database.py  - Carregar/salvar (banco ou CSV), backups, histórico
+  banco.py     - Supabase (Postgres): transações, revisões, migração
   sheets.py    - Google Sheets sync
   pedidos.py   - CRUD de pedidos
   pdf.py       - Geração de PDFs
@@ -57,6 +58,8 @@ except PrecoNaoConfigurado as e:
 except Exception as e:
     st.error(f'Não foi possível recuperar o preço vigente: {e}')
     if st.button('Tentar recuperar novamente'):
+        import banco
+        banco.resetar()
         conectar_google_sheets.clear()
         obter_ou_criar_planilha.clear()
         st.rerun()
@@ -92,9 +95,15 @@ if 'sync_stats' not in st.session_state:
 from storage import transacao_dados
 from integridade import precisa_recuperar
 from config import ARQUIVO_PEDIDOS, ARQUIVO_CLIENTES
+import banco
 with transacao_dados():
     try:
-        if 'pedidos' not in st.session_state or 'clientes' not in st.session_state or not (
+        if banco.ativo():
+            # Banco é a fonte da verdade e não hiberna: basta ler uma vez por sessão.
+            if 'pedidos' not in st.session_state or 'clientes' not in st.session_state:
+                st.session_state.pedidos = carregar_pedidos()
+                st.session_state.clientes = carregar_clientes()
+        elif 'pedidos' not in st.session_state or 'clientes' not in st.session_state or not (
                 os.path.isfile(ARQUIVO_PEDIDOS) and os.path.isfile(ARQUIVO_CLIENTES)):
             locais = carregar_pedidos(), carregar_clientes()
             if any(precisa_recuperar(arq, df) for arq, df in zip(
@@ -105,6 +114,12 @@ with transacao_dados():
                     raise ValueError(msg)
             else:
                 st.session_state.pedidos, st.session_state.clientes = locais
+    except banco.BancoIndisponivel as erro:
+        st.error(f'{erro} Os pedidos estão guardados no banco; nada foi perdido.')
+        if st.button('Tentar novamente'):
+            banco.resetar()
+            st.rerun()
+        st.stop()
     except Exception as erro:
         st.error(f'Recuperação interrompida: {erro}')
         st.button('Tentar restaurar novamente')
@@ -158,7 +173,7 @@ with st.sidebar:
                      "error": ":material/cloud_off:"}
     nivel_backup, mensagem_backup = estado_backup(st.session_state.get('sync_automatico_habilitado', True))
     getattr(st, nivel_backup)(mensagem_backup, icon=_ICONE_BACKUP.get(nivel_backup))
-    if not st.session_state.get('sync_automatico_habilitado', True):
+    if not banco.ativo() and not st.session_state.get('sync_automatico_habilitado', True):
         st.error("Sem backup automático: dados em risco.", icon=":material/warning:")
 
     # Configuração de Sincronização Automática
@@ -168,37 +183,41 @@ with st.sidebar:
         if status_sheets:
             st.success("✅ Sheets conectado")
 
-            sync_atual = st.session_state.get('sync_automatico_habilitado', True)
+            if banco.ativo():
+                st.caption('Pedidos salvos no banco (Supabase). A cópia no Sheets roda de hora em hora; '
+                           'use o botão abaixo para fazer agora.')
+            else:
+                sync_atual = st.session_state.get('sync_automatico_habilitado', True)
 
-            sync_habilitado = st.toggle(
-                "🔄 Sincronização Automática",
-                value=sync_atual,
-                help="Sincroniza automaticamente com Google Sheets após criar/editar/excluir pedidos"
-            )
-
-            # ⚠️ AVISO DE SEGURANÇA ao desligar
-            if not sync_habilitado and sync_atual:
-                st.error("⚠️ **ATENÇÃO: RISCO DE PERDA DE DADOS!**")
-                st.warning("""
-                Se você desabilitar o sync automático:
-                - ❌ Pedidos ficam APENAS no servidor (efêmero)
-                - ❌ Ao hibernar, o Streamlit **PERDE TODOS OS DADOS**
-                - ⚠️ Você precisará fazer backup MANUAL na aba Manutenção
-                """)
-
-                confirmar_desligar = st.checkbox(
-                    "✅ Entendo o risco e quero desabilitar o sync automático",
-                    key="confirmar_desligar_sync"
+                sync_habilitado = st.toggle(
+                    "🔄 Sincronização Automática",
+                    value=sync_atual,
+                    help="Sincroniza automaticamente com Google Sheets após criar/editar/excluir pedidos"
                 )
 
-                if confirmar_desligar:
-                    st.session_state['sync_automatico_habilitado'] = False
-                    st.toast("⚠️ Sync automático DESABILITADO", icon="⚠️")
+                # ⚠️ AVISO DE SEGURANÇA ao desligar
+                if not sync_habilitado and sync_atual:
+                    st.error("⚠️ **ATENÇÃO: RISCO DE PERDA DE DADOS!**")
+                    st.warning("""
+                    Se você desabilitar o sync automático:
+                    - ❌ Pedidos ficam APENAS no servidor (efêmero)
+                    - ❌ Ao hibernar, o Streamlit **PERDE TODOS OS DADOS**
+                    - ⚠️ Você precisará fazer backup MANUAL na aba Manutenção
+                    """)
+
+                    confirmar_desligar = st.checkbox(
+                        "✅ Entendo o risco e quero desabilitar o sync automático",
+                        key="confirmar_desligar_sync"
+                    )
+
+                    if confirmar_desligar:
+                        st.session_state['sync_automatico_habilitado'] = False
+                        st.toast("⚠️ Sync automático DESABILITADO", icon="⚠️")
+                    else:
+                        st.session_state['sync_automatico_habilitado'] = True
+                        st.rerun()
                 else:
-                    st.session_state['sync_automatico_habilitado'] = True
-                    st.rerun()
-            else:
-                st.session_state['sync_automatico_habilitado'] = sync_habilitado
+                    st.session_state['sync_automatico_habilitado'] = sync_habilitado
 
             nivel, mensagem = estado_backup(st.session_state.get('sync_automatico_habilitado', True))
             getattr(st, nivel)(mensagem)

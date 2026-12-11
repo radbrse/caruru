@@ -1,0 +1,485 @@
+"""Base principal no Supabase (Postgres).
+
+O modo banco só vale depois da migração (chave ``migrado`` em ``app_meta``).
+Até lá, mesmo com o segredo configurado, o app segue com CSV + Sheets.
+
+Conexão: ``SUPABASE_DB_URL`` (ambiente, usado no GitHub Actions) ou
+``st.secrets["supabase"]["db_url"]``. Use o endereço do *pooler* do Supabase
+(IPv4); a conexão direta do plano grátis é só IPv6.
+
+Este módulo não importa nada do app (evita ciclos): recebe e devolve linhas
+com os nomes de coluna do CSV.
+"""
+import hashlib
+import json
+import logging
+import math
+import os
+import threading
+from contextlib import contextmanager
+from datetime import date, datetime
+
+logger = logging.getLogger("cantinho")
+
+# Ordem e nomes iguais ao CSV (config.COLUNAS_PEDIDOS) -> coluna no banco.
+COLUNAS = {
+    "ID_Pedido": "id_pedido", "Cliente": "cliente", "Caruru": "caruru", "Bobo": "bobo",
+    "Valor": "valor", "Data": "data", "Hora": "hora", "Hora_Entrega": "hora_entrega",
+    "Status": "status", "Pagamento": "pagamento", "Contato": "contato",
+    "Desconto": "desconto", "Entrada": "entrada", "Observacoes": "observacoes",
+    "Extra": "extra", "Vegano": "vegano", "Delivery": "delivery",
+}
+COLUNAS_HISTORICO = ["Timestamp", "Tipo", "ID_Pedido", "Campo", "Valor_Antigo", "Valor_Novo"]
+
+ESQUEMA = """
+create table if not exists app_meta (
+    chave text primary key,
+    valor jsonb not null
+);
+create table if not exists pedidos (
+    id_pedido integer primary key check (id_pedido > 0),
+    cliente text not null,
+    caruru double precision not null default 0 check (caruru >= 0),
+    bobo double precision not null default 0 check (bobo >= 0),
+    valor double precision not null default 0 check (valor >= 0),
+    data date not null,
+    hora text not null default '12:00',
+    hora_entrega text not null default '',
+    status text not null,
+    pagamento text not null,
+    contato text not null default '',
+    desconto double precision not null default 0 check (desconto >= 0),
+    entrada double precision not null default 0 check (entrada >= 0),
+    observacoes text not null default '',
+    extra boolean not null default false,
+    vegano boolean not null default false,
+    delivery boolean not null default false,
+    constraint entrada_ate_valor check (entrada <= valor + 0.01)
+);
+create table if not exists clientes (
+    ordem integer primary key,
+    nome text not null,
+    contato text not null default '',
+    observacoes text not null default ''
+);
+create table if not exists historico_alteracoes (
+    id bigserial primary key,
+    "timestamp" text not null,
+    tipo text not null default '',
+    id_pedido text not null default '',
+    campo text not null default '',
+    valor_antigo text not null default '',
+    valor_novo text not null default ''
+);
+alter table app_meta enable row level security;
+alter table pedidos enable row level security;
+alter table clientes enable row level security;
+alter table historico_alteracoes enable row level security;
+do $$
+begin
+    -- No Supabase, a API pública usa estes papéis; o app usa só o servidor.
+    if exists (select 1 from pg_roles where rolname = 'anon') then
+        revoke all on app_meta, pedidos, clientes, historico_alteracoes from anon, authenticated;
+    end if;
+end $$;
+"""
+
+HISTORICO_MAX = 5000
+ESPERA_CONEXAO = 12  # segundos até avisar que o banco não respondeu
+
+
+class BancoIndisponivel(RuntimeError):
+    pass
+
+
+class ConflitoRevisao(ValueError):
+    pass
+
+
+_trava = threading.Lock()
+_pool = None
+_pool_url = None
+_esquema_ok = set()
+_ativo = {}
+
+
+def url():
+    valor = os.environ.get("SUPABASE_DB_URL", "").strip()
+    if valor:
+        return valor
+    try:
+        import streamlit as st
+        secao = st.secrets.get("supabase") if hasattr(st.secrets, "get") else None
+        if secao and str(secao.get("db_url", "")).strip():
+            return str(secao["db_url"]).strip()
+    except Exception:
+        pass
+    return ""
+
+
+def configurado():
+    return bool(url())
+
+
+def resetar():
+    """Esquece o estado em memória (após migrar ou trocar de endereço)."""
+    global _pool, _pool_url
+    with _trava:
+        _ativo.clear()
+        _esquema_ok.clear()
+        if _pool is not None:
+            try:
+                _pool.close()
+            except Exception:
+                pass
+        _pool, _pool_url = None, None
+
+
+def _obter_pool():
+    global _pool, _pool_url
+    endereco = url()
+    if not endereco:
+        raise BancoIndisponivel("Banco não configurado.")
+    with _trava:
+        if _pool is not None and _pool_url == endereco:
+            return _pool
+        if _pool is not None:
+            try:
+                _pool.close()
+            except Exception:
+                pass
+        from psycopg_pool import ConnectionPool
+        local = any(h in endereco for h in ("@127.0.0.1", "@localhost", "host=127.0.0.1", "host=localhost"))
+        kwargs = {"prepare_threshold": None, "connect_timeout": 10}
+        if not local and "sslmode" not in endereco:
+            kwargs["sslmode"] = "require"
+        _pool = ConnectionPool(endereco, min_size=0, max_size=4, kwargs=kwargs, timeout=ESPERA_CONEXAO,
+                               check=ConnectionPool.check_connection, open=True, name="caruru")
+        _pool_url = endereco
+        return _pool
+
+
+@contextmanager
+def transacao(somente_leitura=False):
+    """Cursor numa transação; confirma no fim ou desfaz em qualquer erro."""
+    import psycopg
+    try:
+        pool = _obter_pool()
+        with pool.connection() as conn:
+            if _pool_url not in _esquema_ok:
+                with conn.transaction():
+                    conn.execute(ESQUEMA)
+                _esquema_ok.add(_pool_url)
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    if somente_leitura:
+                        # Vale só para esta transação; a conexão volta ao pool sem mudança.
+                        cur.execute("set transaction isolation level repeatable read read only")
+                    yield cur
+    except (psycopg.OperationalError, psycopg.InterfaceError) as e:
+        logger.error(f"Banco indisponível: {e}")
+        raise BancoIndisponivel(f"Banco de dados indisponível no momento ({e.__class__.__name__}). "
+                                "Tente novamente em instantes.") from e
+    except Exception as e:
+        from psycopg_pool import PoolTimeout
+        if isinstance(e, PoolTimeout):
+            raise BancoIndisponivel("Banco de dados não respondeu a tempo. Tente novamente.") from e
+        raise
+
+
+# ---------------------------------------------------------------------------
+# Meta (revisões, preço, último número, estado do backup)
+# ---------------------------------------------------------------------------
+def _meta(cur, chave, padrao=None, travar=False):
+    cur.execute("select valor from app_meta where chave = %s" + (" for update" if travar else ""), (chave,))
+    linha = cur.fetchone()
+    return padrao if linha is None else linha[0]
+
+
+def _gravar_meta(cur, chave, valor):
+    from psycopg.types.json import Jsonb
+    cur.execute("insert into app_meta (chave, valor) values (%s, %s) "
+                "on conflict (chave) do update set valor = excluded.valor", (chave, Jsonb(valor)))
+
+
+def _travar_revisao(cur, tabela):
+    chave = f"rev_{tabela}"
+    cur.execute("insert into app_meta (chave, valor) values (%s, '0') on conflict do nothing", (chave,))
+    return int(_meta(cur, chave, 0, travar=True))
+
+
+def _rotulo(rev):
+    return f"db:{int(rev)}"
+
+
+def _conferir(cur, tabela, revisao_esperada):
+    atual = _travar_revisao(cur, tabela)
+    if revisao_esperada is not None and revisao_esperada != _rotulo(atual):
+        raise ConflitoRevisao("Os dados mudaram em outra sessão. Recarregue os dados e repita a alteração.")
+    _gravar_meta(cur, f"rev_{tabela}", atual + 1)
+    return _rotulo(atual + 1)
+
+
+def ativo():
+    """True só depois da migração. Erro de rede vira BancoIndisponivel (nunca 'modo arquivo')."""
+    endereco = url()
+    if not endereco:
+        return False
+    if endereco in _ativo:
+        return _ativo[endereco]
+    with transacao() as cur:
+        valor = bool(_meta(cur, "migrado", False))
+    _ativo[endereco] = valor
+    return valor
+
+
+def ler_meta(chave, padrao=None):
+    with transacao() as cur:
+        return _meta(cur, chave, padrao)
+
+
+def gravar_meta(chave, valor):
+    with transacao() as cur:
+        _gravar_meta(cur, chave, valor)
+
+
+def _assinatura(cur):
+    partes = [_meta(cur, f"rev_{t}", 0) for t in ("pedidos", "clientes", "config")]
+    return hashlib.sha256(json.dumps(partes).encode()).hexdigest()
+
+
+def assinatura():
+    with transacao() as cur:
+        return _assinatura(cur)
+
+
+def ultimo_id():
+    with transacao() as cur:
+        return int(_meta(cur, "ultimo_id", 0) or 0)
+
+
+def _registrar_ultimo_id(cur, numero):
+    atual = int(_meta(cur, "ultimo_id", 0, travar=True) or 0)
+    if int(numero) > atual:
+        _gravar_meta(cur, "ultimo_id", int(numero))
+
+
+def registrar_ultimo_id(numero):
+    with transacao() as cur:
+        _registrar_ultimo_id(cur, numero)
+
+
+# ---------------------------------------------------------------------------
+# Config (preço base)
+# ---------------------------------------------------------------------------
+def ler_config():
+    return ler_meta("config")
+
+
+def gravar_config(config):
+    with transacao() as cur:
+        _travar_revisao(cur, "config")
+        _gravar_meta(cur, "config", config)
+        _gravar_meta(cur, "rev_config", int(_meta(cur, "rev_config", 0)) + 1)
+
+
+# ---------------------------------------------------------------------------
+# Pedidos e clientes (substituição completa da tabela numa transação)
+# ---------------------------------------------------------------------------
+def _texto(valor):
+    if valor is None or (isinstance(valor, float) and math.isnan(valor)):
+        return ""
+    return str(valor)
+
+
+def _numero(valor):
+    try:
+        n = float(valor)
+    except (TypeError, ValueError):
+        return 0.0
+    return 0.0 if math.isnan(n) else n
+
+
+def _logico(valor):
+    return valor is True or str(valor).strip().lower() in ("true", "1")
+
+
+def _data(valor):
+    if isinstance(valor, datetime):
+        return valor.date()
+    if isinstance(valor, date):
+        return valor
+    return datetime.strptime(str(valor).strip()[:10], "%Y-%m-%d").date()
+
+
+def _linha_pedido(row):
+    return (
+        int(float(row["ID_Pedido"])), _texto(row["Cliente"]), _numero(row["Caruru"]),
+        _numero(row["Bobo"]), _numero(row["Valor"]), _data(row["Data"]), _texto(row["Hora"]) or "12:00",
+        _texto(row.get("Hora_Entrega", "")), _texto(row["Status"]), _texto(row["Pagamento"]),
+        _texto(row["Contato"]), _numero(row["Desconto"]), _numero(row.get("Entrada", 0)),
+        _texto(row["Observacoes"]), _logico(row.get("Extra")), _logico(row.get("Vegano")),
+        _logico(row.get("Delivery")),
+    )
+
+
+def _escrever_pedidos(cur, registros):
+    linhas = [_linha_pedido(r) for r in registros]
+    cur.execute("delete from pedidos")
+    if linhas:
+        cols = ", ".join(COLUNAS.values())
+        marcas = ", ".join(["%s"] * len(COLUNAS))
+        cur.executemany(f"insert into pedidos ({cols}) values ({marcas})", linhas)
+        _registrar_ultimo_id(cur, max(l[0] for l in linhas))
+    return linhas
+
+
+def _escrever_clientes(cur, registros):
+    linhas = [(i, _texto(r.get("Nome")), _texto(r.get("Contato")), _texto(r.get("Observacoes")))
+              for i, r in enumerate(registros, 1)]
+    cur.execute("delete from clientes")
+    if linhas:
+        cur.executemany("insert into clientes (ordem, nome, contato, observacoes) values (%s, %s, %s, %s)", linhas)
+    return linhas
+
+
+def _ler_pedidos(cur):
+    cur.execute(f"select {', '.join(COLUNAS.values())} from pedidos order by id_pedido")
+    nomes = list(COLUNAS)
+    return [dict(zip(nomes, linha)) for linha in cur.fetchall()]
+
+
+def _ler_clientes(cur):
+    cur.execute("select nome, contato, observacoes from clientes order by ordem")
+    return [dict(Nome=n, Contato=c, Observacoes=o) for n, c, o in cur.fetchall()]
+
+
+def ler_pedidos():
+    """(lista de dicts com nomes do CSV, revisão)."""
+    with transacao() as cur:
+        return _ler_pedidos(cur), _rotulo(_meta(cur, "rev_pedidos", 0))
+
+
+def ler_clientes():
+    with transacao() as cur:
+        return _ler_clientes(cur), _rotulo(_meta(cur, "rev_clientes", 0))
+
+
+def gravar_pedidos(registros, revisao_esperada):
+    """Substitui a tabela; revisao_esperada=None só em importação/restauração explícita."""
+    with transacao() as cur:
+        nova = _conferir(cur, "pedidos", revisao_esperada)
+        _escrever_pedidos(cur, registros)
+        return nova
+
+
+def gravar_clientes(registros, revisao_esperada):
+    with transacao() as cur:
+        nova = _conferir(cur, "clientes", revisao_esperada)
+        _escrever_clientes(cur, registros)
+        return nova
+
+
+def instantaneo():
+    """Pedidos, clientes, config e assinatura lidos de uma só vez (cópia coerente)."""
+    with transacao(somente_leitura=True) as cur:
+        return (_ler_pedidos(cur), _ler_clientes(cur), _meta(cur, "config"), _assinatura(cur))
+
+
+def restaurar_conjunto(pedidos, clientes, config):
+    """Tudo ou nada: pedidos, clientes e preço na mesma transação."""
+    with transacao() as cur:
+        _conferir(cur, "pedidos", None)
+        _conferir(cur, "clientes", None)
+        _escrever_pedidos(cur, pedidos)
+        _escrever_clientes(cur, clientes)
+        _travar_revisao(cur, "config")
+        _gravar_meta(cur, "config", config)
+        _gravar_meta(cur, "rev_config", int(_meta(cur, "rev_config", 0)) + 1)
+
+
+# ---------------------------------------------------------------------------
+# Histórico de alterações
+# ---------------------------------------------------------------------------
+_COLS_HIST = ('"timestamp"', "tipo", "id_pedido", "campo", "valor_antigo", "valor_novo")
+
+
+def _linha_hist(r):
+    return tuple(_texto(r.get(c, "")) for c in COLUNAS_HISTORICO)
+
+
+def registrar_historico(registro):
+    with transacao() as cur:
+        cur.execute(f"insert into historico_alteracoes ({', '.join(_COLS_HIST)}) values (%s, %s, %s, %s, %s, %s)",
+                    _linha_hist(registro))
+        cur.execute("delete from historico_alteracoes where id <= "
+                    "(select id from historico_alteracoes order by id desc offset %s limit 1)", (HISTORICO_MAX,))
+
+
+def ler_historico(limite=HISTORICO_MAX):
+    with transacao() as cur:
+        cur.execute(f"select {', '.join(_COLS_HIST)} from historico_alteracoes order by id desc limit %s", (limite,))
+        linhas = cur.fetchall()
+    return [dict(zip(COLUNAS_HISTORICO, l)) for l in reversed(linhas)]
+
+
+def substituir_historico(registros):
+    with transacao() as cur:
+        cur.execute("delete from historico_alteracoes")
+        if registros:
+            cur.executemany(f"insert into historico_alteracoes ({', '.join(_COLS_HIST)}) values (%s, %s, %s, %s, %s, %s)",
+                            [_linha_hist(r) for r in registros])
+
+
+# ---------------------------------------------------------------------------
+# Migração única (CSV -> banco)
+# ---------------------------------------------------------------------------
+def migrar(pedidos, clientes, config, historico, ultimo_id_local=0):
+    """Copia a base local para o banco e confere por releitura antes de ativar.
+
+    Recusa se o banco já foi migrado. Qualquer divergência desfaz tudo.
+    """
+    with transacao() as cur:
+        if _meta(cur, "migrado", False, travar=True):
+            raise ValueError("O banco já foi migrado. Para trocar os dados, use a restauração.")
+        problemas = [f"#{int(float(p['ID_Pedido']))}" for p in pedidos
+                     if _numero(p.get("Entrada", 0)) > _numero(p["Valor"]) + 0.01]
+        if problemas:
+            raise ValueError("Entrada maior que o valor nos pedidos " + ", ".join(problemas[:10]) +
+                             ". Corrija esses pedidos antes de migrar.")
+        for tabela in ("pedidos", "clientes", "config"):
+            _travar_revisao(cur, tabela)
+        enviados_p = _escrever_pedidos(cur, pedidos)
+        enviados_c = _escrever_clientes(cur, clientes)
+        cur.execute("delete from historico_alteracoes")
+        if historico:
+            cur.executemany(f"insert into historico_alteracoes ({', '.join(_COLS_HIST)}) values (%s, %s, %s, %s, %s, %s)",
+                            [_linha_hist(r) for r in historico[-HISTORICO_MAX:]])
+        _gravar_meta(cur, "config", config)
+        _registrar_ultimo_id(cur, int(ultimo_id_local or 0))
+
+        lidos_p = [tuple(r.values()) for r in _ler_pedidos(cur)]
+        lidos_c = [(i, r["Nome"], r["Contato"], r["Observacoes"]) for i, r in enumerate(_ler_clientes(cur), 1)]
+        if sorted(lidos_p) != sorted(enviados_p) or lidos_c != enviados_c:
+            raise ValueError("A releitura do banco divergiu dos dados enviados. Nada foi alterado.")
+        for tabela in ("pedidos", "clientes", "config"):
+            _gravar_meta(cur, f"rev_{tabela}", 1)
+        _gravar_meta(cur, "migrado", True)
+    _ativo.clear()
+    return len(enviados_p), len(enviados_c)
+
+
+def status():
+    """Resumo para a tela de Manutenção. Nunca levanta exceção."""
+    if not configurado():
+        return {"configurado": False}
+    try:
+        with transacao() as cur:
+            cur.execute("select count(*) from pedidos")
+            n_p = cur.fetchone()[0]
+            cur.execute("select count(*) from clientes")
+            n_c = cur.fetchone()[0]
+            return {"configurado": True, "conectado": True, "migrado": bool(_meta(cur, "migrado", False)),
+                    "pedidos": n_p, "clientes": n_c, "backup": _meta(cur, "backup_sheets")}
+    except Exception as e:
+        return {"configurado": True, "conectado": False, "erro": str(e)[:200]}

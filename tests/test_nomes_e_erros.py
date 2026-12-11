@@ -38,6 +38,7 @@ def _app(tmp_path, monkeypatch, pedidos, clientes):
     return at
 
 
+@pytest.mark.somente_arquivo
 @pytest.mark.parametrize('data,motivo', [
     ('', 'Linha 2: data ausente'),
     ('2026-12-09 00:00:00', "Linha 2: data inválida: '2026-12-09 00:00:00'"),

@@ -21,7 +21,7 @@ from database import (
     carregar_pedidos, carregar_clientes,
     salvar_pedidos, salvar_clientes,
     listar_backups, restaurar_backup, limpar_backups_por_data,
-    importar_csv_externo
+    importar_csv_externo, carregar_historico, limpar_historico
 )
 from sheets import (
     GSPREAD_AVAILABLE,
@@ -38,7 +38,10 @@ def render():
     """Renderiza a página de Manutenção."""
     cabecalho("Manutenção", "Backups, Google Sheets, Telegram e configurações.")
 
-    t1, t2, t3, t4, t5, t6 = st.tabs([":material/description: Logs", ":material/history: Histórico", ":material/save: Backups", ":material/cloud: Google Sheets", ":material/send: Telegram", ":material/settings: Config"])
+    t1, t2, t3, t4, t5, t6, t7 = st.tabs([":material/description: Logs", ":material/history: Histórico", ":material/save: Backups", ":material/cloud: Google Sheets", ":material/send: Telegram", ":material/settings: Config", ":material/database: Banco de dados"])
+
+    with t7:
+        _secao_banco()
 
     # ===== ABA 1: LOGS =====
     with t1:
@@ -61,9 +64,14 @@ def render():
     # ===== ABA 2: HISTÓRICO =====
     with t2:
         st.subheader("Histórico de alterações")
-        if os.path.exists(ARQUIVO_HISTORICO):
+        df_hist = None
+        try:
+            df_hist = carregar_historico()
+        except Exception as e:
+            logger.warning(f"Erro ao carregar histórico de alterações: {e}")
+            st.info("Histórico indisponível no momento.")
+        if df_hist is not None and not df_hist.empty:
             try:
-                df_hist = pd.read_csv(ARQUIVO_HISTORICO)
                 df_hist = df_hist.sort_values('Timestamp', ascending=False)
                 st.dataframe(df_hist, use_container_width=True, hide_index=True)
 
@@ -71,18 +79,22 @@ def render():
                 st.download_button("📥 Exportar Histórico", csv_hist, "historico.csv", "text/csv")
 
                 if st.button("🗑️ Limpar Histórico"):
-                    os.remove(ARQUIVO_HISTORICO)
+                    limpar_historico()
                     st.success("✅ Histórico limpo!")
                     st.rerun()
             except Exception as e:
                 logger.warning(f"Erro ao carregar histórico de alterações: {e}")
                 st.info("Histórico vazio ou corrompido.")
-        else:
+        elif df_hist is not None:
             st.info("Nenhuma alteração registrada ainda.")
 
     # ===== ABA 3: BACKUPS =====
     with t3:
         st.subheader("Backups locais")
+        import banco
+        if banco.ativo():
+            st.info("Os pedidos estão no banco (Supabase). Os arquivos .bak abaixo são da época dos arquivos "
+                    "locais e não alteram o banco; para restaurar, use a aba Google Sheets.")
 
         # Informações sobre backups
         st.info("📂 **Localização dos Backups:** Mesma pasta do sistema (arquivos .bak)")
@@ -792,3 +804,54 @@ def render():
             st.session_state.clientes = carregar_clientes()
             st.success("✅ Dados recarregados!")
             st.rerun()
+
+
+def _secao_banco():
+    """Estado do Supabase e migração única (CSV + Sheets -> banco)."""
+    import banco
+    from database import migrar_para_banco
+    from storage import estado_backup
+    st.subheader("Banco de dados (Supabase)")
+    info = banco.status()
+    if not info["configurado"]:
+        st.info("Banco não configurado. Os pedidos ficam nos arquivos do servidor, com cópia no Google Sheets.")
+        st.caption("Para ativar, adicione a seção [supabase] com db_url nos Secrets do app "
+                   "(Manage app → Settings → Secrets) e recarregue a página.")
+        return
+    if not info.get("conectado"):
+        st.error(f"Não foi possível conectar ao banco: {info.get('erro')}")
+        st.caption("Confira o endereço em [supabase] db_url (pooler, com a senha do banco) e se o projeto não está pausado.")
+        if st.button("Tentar de novo", key="banco_tentar"):
+            banco.resetar()
+            st.rerun()
+        return
+    if info["migrado"]:
+        st.success(f"Banco em uso: {info['pedidos']} pedidos e {info['clientes']} clientes.", icon=":material/database:")
+        nivel, mensagem = estado_backup()
+        getattr(st, nivel)(mensagem)
+        st.caption("Cada alteração grava direto no banco. A cópia no Google Sheets roda de hora em hora "
+                   "(GitHub Actions) e pelo botão \"Confirmar backup agora\" na barra lateral.")
+        if st.session_state.get("resumo_migracao"):
+            st.info(st.session_state.pop("resumo_migracao"))
+        return
+
+    n_p, n_c = len(st.session_state.pedidos), len(st.session_state.clientes)
+    st.warning("Banco conectado, mas ainda vazio. Até a migração, o app continua usando os arquivos e o Sheets.")
+    st.markdown(f"A migração copia **{n_p} pedidos**, **{n_c} clientes**, o preço base e o histórico de alterações, "
+                "confere tudo por releitura e só então passa a usar o banco.")
+    st.caption("Os arquivos atuais não são apagados. Se algo falhar, nada muda e o app segue como está.")
+    confirmar = st.checkbox(f"Conferi: {n_p} pedidos e {n_c} clientes. Quero migrar agora.", key="banco_confirmar")
+    if st.button("Migrar para o banco", type="primary", disabled=not confirmar, key="banco_migrar"):
+        with st.spinner("Copiando e conferindo os dados..."):
+            ok, msg = migrar_para_banco()
+        if not ok:
+            st.error(msg)
+            return
+        st.session_state.pedidos = carregar_pedidos()
+        st.session_state.clientes = carregar_clientes()
+        with st.spinner("Fazendo a primeira cópia no Sheets..."):
+            ok_sheets, msg_sheets = sincronizar_com_sheets("enviar")
+        if not ok_sheets:
+            msg += f" A cópia no Sheets falhou ({msg_sheets}); ela será refeita na próxima hora."
+        st.session_state["resumo_migracao"] = msg
+        st.rerun()

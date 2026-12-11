@@ -73,7 +73,26 @@ def registrar_tabela(arquivo, df):
     atualizar_meta(**{arquivo: revisao(arquivo) if df.empty else None})
 
 
+def ultimo_id_registrado():
+    """Maior número de pedido já usado (nunca reaproveitar após excluir)."""
+    import banco
+    if banco.ativo():
+        return banco.ultimo_id()
+    return meta_local().get('ultimo_id', 0)
+
+
+def registrar_ultimo_id(numero):
+    import banco
+    if banco.ativo():
+        banco.registrar_ultimo_id(numero)
+    elif int(numero) > meta_local().get('ultimo_id', 0):
+        atualizar_meta(ultimo_id=int(numero))
+
+
 def precisa_recuperar(arquivo, df):
+    import banco
+    if banco.ativo():
+        return False  # O banco não hiberna: tabela vazia é estado real, não perda.
     return not Path(arquivo).is_file() or (df.empty and meta_local().get(arquivo) != revisao(arquivo))
 
 

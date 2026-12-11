@@ -6,7 +6,7 @@ import gspread
 import pandas as pd
 
 from config import agora_brasil
-from integridade import meta_local
+from integridade import ultimo_id_registrado
 
 
 class LivroMemo:
@@ -96,7 +96,7 @@ def publicar(planilha, pedidos, clientes, config, anterior=_LER):
         raise ValueError('A releitura do backup divergiu dos dados enviados.')
     meta = dict(slot=slot, pedidos=len(pedidos), clientes=len(clientes), hash=resumo(linhas),
                 data=agora_brasil().strftime('%d/%m/%Y %H:%M:%S'), config=config,
-                ultimo_id=max(meta_local().get('ultimo_id', 0),
+                ultimo_id=max(ultimo_id_registrado(),
                               anterior['ultimo_id'] if anterior else 0,
                               int(pd.to_numeric(pedidos.ID_Pedido).max()) if len(pedidos) else 0))
     aba(planilha, 'Backup_Indice', criar=True).update(range_name='A1', values=[[json.dumps(meta)]], raw=True)

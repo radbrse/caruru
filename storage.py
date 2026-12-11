@@ -56,22 +56,41 @@ def escrever_json(arquivo, dados):
 
 @transacional
 def assinatura_dados():
+    import banco
+    if banco.ativo():
+        return banco.assinatura()
     from config import ARQUIVO_PEDIDOS, ARQUIVO_CLIENTES, ARQUIVO_CONFIG
     partes = [revisao(p) for p in (ARQUIVO_PEDIDOS, ARQUIVO_CLIENTES, ARQUIVO_CONFIG, '.config-recuperar')]
     return hashlib.sha256(json.dumps(partes).encode()).hexdigest()
 
 
 @transacional
-def registrar_resultado_backup(sucesso, erro=None):
+def registrar_resultado_backup(sucesso, erro=None, assinatura=None):
+    """assinatura: a da cópia enviada (lida junto com os dados); sem ela, a atual."""
+    import banco
     from config import agora_brasil
-    escrever_json('.backup-confirmado.json', {
-        'sucesso': bool(sucesso), 'assinatura': assinatura_dados() if sucesso else None,
+    estado = {
+        'sucesso': bool(sucesso),
+        'assinatura': (assinatura or assinatura_dados()) if sucesso else None,
         'data': agora_brasil().strftime('%d/%m/%Y %H:%M:%S'), 'erro': erro,
-    })
+    }
+    if banco.ativo():
+        anterior = banco.ler_meta('backup_sheets') or {}
+        if not sucesso and anterior.get('sucesso'):
+            # Guarda quando foi a última cópia boa, para o aviso dizer há quanto tempo.
+            estado['ultima_ok'] = anterior.get('data')
+        elif not sucesso:
+            estado['ultima_ok'] = anterior.get('ultima_ok')
+        banco.gravar_meta('backup_sheets', estado)
+        return
+    escrever_json('.backup-confirmado.json', estado)
 
 
 @transacional
 def estado_backup(habilitado=True):
+    import banco
+    if banco.ativo():
+        return _estado_backup_banco(banco.ler_meta('backup_sheets'), banco.assinatura())
     if not habilitado:
         return 'warning', 'Backup automático desativado. Faça um backup manual.'
     try:
@@ -83,3 +102,24 @@ def estado_backup(habilitado=True):
     if estado.get('assinatura') != assinatura_dados():
         return 'warning', 'Há alterações locais aguardando confirmação de backup.'
     return 'success', f"Backup confirmado em {estado['data']}."
+
+
+def _estado_backup_banco(estado, assinatura_atual, horas_tolerancia=3):
+    """No modo banco os dados já estão salvos; o aviso fala só da cópia no Sheets."""
+    from datetime import datetime
+    from config import agora_brasil, FUSO_BRASIL
+    if not estado:
+        return 'warning', 'Dados salvos no banco. Cópia no Sheets ainda não feita.'
+    if not estado.get('sucesso'):
+        quando = f" Última cópia boa: {estado['ultima_ok']}." if estado.get('ultima_ok') else ''
+        return 'error', f'Dados salvos no banco, mas a cópia no Sheets falhou.{quando} Consulte o diagnóstico.'
+    if estado.get('assinatura') == assinatura_atual:
+        return 'success', f"Dados salvos no banco. Cópia no Sheets em {estado['data']}."
+    try:
+        momento = datetime.strptime(estado['data'], '%d/%m/%Y %H:%M:%S').replace(tzinfo=FUSO_BRASIL)
+        atrasada = (agora_brasil() - momento).total_seconds() > horas_tolerancia * 3600
+    except (KeyError, ValueError):
+        atrasada = True
+    if atrasada:
+        return 'warning', f"Dados salvos no banco. Cópia no Sheets atrasada (última em {estado.get('data', '?')})."
+    return 'success', f"Dados salvos no banco. Última cópia no Sheets em {estado['data']}."

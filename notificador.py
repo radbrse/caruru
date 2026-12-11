@@ -188,6 +188,31 @@ def carregar_pedidos_amanha(client: gspread.Client, data_alvo: date) -> list[dic
     return pedidos
 
 
+def carregar_pedidos_do_banco(data_alvo: date):
+    """Pedidos da data no Supabase; None se o banco não estiver em uso ou não responder.
+
+    O banco é a fonte da verdade: a cópia no Sheets pode estar até 1 h atrasada.
+    """
+    if not os.environ.get("SUPABASE_DB_URL", "").strip():
+        return None
+    try:
+        import banco
+        if not banco.ativo():
+            print("ℹ️ Banco configurado, mas ainda não migrado — lendo do Sheets.")
+            return None
+        linhas, _ = banco.ler_pedidos()
+    except Exception as e:
+        gh_notice(f"Banco indisponível ({type(e).__name__}); usando a cópia do Sheets.")
+        return None
+    pedidos = []
+    for row in linhas:
+        status = str(row.get("Status", ""))
+        if row.get("Data") == data_alvo and "Entregue" not in status and "Cancelado" not in status:
+            pedidos.append({**row, "Data": data_alvo.isoformat()})
+    print("🗄️ Pedidos lidos do banco (Supabase).")
+    return pedidos
+
+
 def enviar_telegram(token: str, chat_id: str, mensagem: str) -> dict:
     from telegram_envio import enviar_mensagem
     return enviar_mensagem(token, chat_id, mensagem)
@@ -230,7 +255,9 @@ def main():
     amanha = amanha_brasil()
     print(f"📅 Buscando pedidos para: {amanha.isoformat()}")
 
-    pedidos = carregar_pedidos_amanha(client, amanha)
+    pedidos = carregar_pedidos_do_banco(amanha)
+    if pedidos is None:
+        pedidos = carregar_pedidos_amanha(client, amanha)
     print(f"📦 {len(pedidos)} pedido(s) encontrado(s)")
 
     # Em disparos automáticos (cron), só envia se houver pelo menos 1 pedido.

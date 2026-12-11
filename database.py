@@ -18,6 +18,7 @@ from config import (
 )
 from utils import validar_hora, limpar_telefone
 from storage import transacional, transacao_dados, com_revisao, conferir_revisao
+import banco
 
 
 @transacional
@@ -31,9 +32,9 @@ def exportar_backup_zip():
         z.writestr('pedidos.csv', carregar_pedidos().to_csv(index=False))
         z.writestr('clientes.csv', carregar_clientes().to_csv(index=False))
         z.writestr('config.json', json.dumps(carregar_config(), ensure_ascii=False))
-        if os.path.exists(ARQUIVO_HISTORICO):
-            with open(ARQUIVO_HISTORICO, encoding='utf-8') as handle:
-                z.writestr('historico.csv', handle.read())
+        historico = carregar_historico()
+        if not historico.empty:
+            z.writestr('historico.csv', historico.to_csv(index=False))
     return buffer.getvalue()
 
 
@@ -50,6 +51,11 @@ def restaurar_conjunto(df_pedidos, df_clientes, config):
         if not {'Nome', 'Contato', 'Observacoes'}.issubset(df_clientes.columns):
             raise ValueError('Cabeçalho de clientes incompleto')
         df_pedidos = validar_pedidos(df_pedidos)
+        if banco.ativo():
+            banco.restaurar_conjunto(_serializar_pedidos(df_pedidos).to_dict('records'),
+                                     df_clientes[['Nome', 'Contato', 'Observacoes']].fillna('').to_dict('records'),
+                                     config)
+            return True, 'Pedidos, clientes e preço restaurados em conjunto.'
         anteriores = {p: Path(p).read_bytes() if Path(p).exists() else None for p in arquivos}
         for p in arquivos:
             criar_backup_com_timestamp(p)
@@ -273,6 +279,17 @@ def importar_csv_externo(arquivo_upload, destino):
         if destino == 'Pedidos':
             df_novo = validar_pedidos(df_novo)
 
+        if banco.ativo():
+            if destino == 'Pedidos':
+                banco.gravar_pedidos(_serializar_pedidos(df_novo).to_dict('records'), None)
+            elif destino == 'Clientes':
+                banco.gravar_clientes(df_novo.to_dict('records'), None)
+            else:
+                banco.substituir_historico(df_novo.to_dict('records'))
+            logger.info(f"CSV importado no banco: {destino} ({len(df_novo)} registros)")
+            registrar_alteracao("IMPORTAR", 0, destino, "Importação externa", f"{len(df_novo)} registros")
+            return True, f"✅ {len(df_novo)} registros importados com sucesso!", df_novo
+
         if os.path.exists(arquivo_destino):
             backup = criar_backup_com_timestamp(arquivo_destino)
             logger.info(f"Backup criado antes da importação: {backup}")
@@ -307,6 +324,16 @@ def carregar_clientes():
     import streamlit as st
     colunas = ["Nome", "Contato", "Observacoes"]
 
+    if banco.ativo():
+        try:
+            linhas, rev = banco.ler_clientes()
+        except Exception as e:
+            logger.error(f"Erro ao carregar clientes do banco: {e}", exc_info=True)
+            raise RuntimeError(f"Falha ao ler clientes ({e}); gravação interrompida para preservar os dados.") from e
+        df = pd.DataFrame(linhas, columns=colunas).fillna("")
+        df.attrs['revisao_arquivo'] = rev
+        return df
+
     if not os.path.exists(ARQUIVO_CLIENTES):
         logger.info("Arquivo de clientes não existe, criando novo DataFrame")
         return com_revisao(pd.DataFrame(columns=colunas), ARQUIVO_CLIENTES)
@@ -337,75 +364,163 @@ def carregar_pedidos():
     import streamlit as st
     colunas_padrao = list(COLUNAS_PEDIDOS)
 
+    if banco.ativo():
+        try:
+            linhas, rev = banco.ler_pedidos()
+            df = pd.DataFrame(linhas, columns=colunas_padrao)
+            if len(df):
+                df = _normalizar_pedidos(validar_pedidos(df))
+        except Exception as e:
+            logger.error(f"Erro ao carregar pedidos do banco: {e}", exc_info=True)
+            raise RuntimeError(f"Falha ao ler pedidos ({e}); gravação interrompida para preservar os dados.") from e
+        df.attrs['revisao_arquivo'] = rev
+        return df
+
     if not os.path.exists(ARQUIVO_PEDIDOS):
         logger.info("Arquivo de pedidos não existe, criando novo DataFrame")
         return com_revisao(pd.DataFrame(columns=colunas_padrao), ARQUIVO_PEDIDOS)
 
     try:
-        df = validar_pedidos(pd.read_csv(ARQUIVO_PEDIDOS, dtype={'Contato': str}, keep_default_na=False))
-
-        logger.info(f"📊 Dados carregados: {len(df)} pedidos, colunas: {list(df.columns)}")
-
-        for c in colunas_padrao:
-            if c not in df.columns:
-                df[c] = None
-                logger.warning(f"⚠️ Coluna '{c}' não encontrada, adicionando como None")
-
-
-        df["Hora"] = df["Hora"].apply(lambda x: validar_hora(x)[0])
-        df["Hora_Entrega"] = df["Hora_Entrega"].apply(lambda x: validar_hora(x)[0] if pd.notna(x) and str(x).strip() else None)
-
-        for col in ["Caruru", "Bobo", "Desconto", "Valor", "Entrada"]:
-            df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
-
-        df['ID_Pedido'] = pd.to_numeric(df['ID_Pedido']).astype(int)
-
-        mapa = {
-            "Pendente": "🔴 Pendente",
-            "Em Produção": "🟡 Em Produção",
-            "Entregue": "✅ Entregue",
-            "Cancelado": "🚫 Cancelado"
-        }
-        df['Status'] = df['Status'].replace(mapa)
-
-        invalid_status = ~df['Status'].isin(OPCOES_STATUS)
-        if invalid_status.any():
-            logger.warning(f"{invalid_status.sum()} pedidos com status inválido, ajustando")
-            df.loc[invalid_status, 'Status'] = "🔴 Pendente"
-
-        for c in ["Cliente", "Status", "Pagamento", "Observacoes"]:
-            df[c] = df[c].fillna("").astype(str)
-
-        df["Contato"] = df["Contato"].fillna("").astype(str).str.replace(".0", "", regex=False)
-
-        df["Extra"] = df["Extra"].apply(
-            lambda x: str(x).strip().lower() in ('true', '1') if pd.notna(x) and str(x).strip() not in ('', 'nan') else False
-        )
-        df["Vegano"] = df["Vegano"].apply(
-            lambda x: str(x).strip().lower() in ('true', '1') if pd.notna(x) and str(x).strip() not in ('', 'nan') else False
-        )
-        df["Delivery"] = df["Delivery"].apply(
-            lambda x: str(x).strip().lower() in ('true', '1') if pd.notna(x) and str(x).strip() not in ('', 'nan') else False
-        )
-
-        invalid_payment = ~df['Pagamento'].isin(OPCOES_PAGAMENTO)
-        if invalid_payment.any():
-            logger.warning(f"{invalid_payment.sum()} pedidos com pagamento inválido, ajustando")
-            df.loc[invalid_payment, 'Pagamento'] = "NÃO PAGO"
-
-        logger.info(f"Pedidos carregados: {len(df)} registros")
-        return com_revisao(df[colunas_padrao], ARQUIVO_PEDIDOS)
-
+        df = _normalizar_pedidos(validar_pedidos(pd.read_csv(ARQUIVO_PEDIDOS, dtype={'Contato': str}, keep_default_na=False)))
+        return com_revisao(df, ARQUIVO_PEDIDOS)
     except Exception as e:
         logger.error(f"Erro ao carregar pedidos: {e}", exc_info=True)
         # O motivo (ex.: "Linha 2: data ausente") vai na mensagem: é o que a tela mostra.
         raise RuntimeError(f"Falha ao ler pedidos ({e}); gravação interrompida para preservar os dados.") from e
 
+
+def _normalizar_pedidos(df):
+    """Tipos e valores padrão comuns ao CSV e ao banco (entrada já validada)."""
+    colunas_padrao = list(COLUNAS_PEDIDOS)
+    logger.info(f"📊 Dados carregados: {len(df)} pedidos, colunas: {list(df.columns)}")
+
+    for c in colunas_padrao:
+        if c not in df.columns:
+            df[c] = None
+            logger.warning(f"⚠️ Coluna '{c}' não encontrada, adicionando como None")
+
+
+    df["Hora"] = df["Hora"].apply(lambda x: validar_hora(x)[0])
+    df["Hora_Entrega"] = df["Hora_Entrega"].apply(lambda x: validar_hora(x)[0] if pd.notna(x) and str(x).strip() else None)
+
+    for col in ["Caruru", "Bobo", "Desconto", "Valor", "Entrada"]:
+        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
+
+    df['ID_Pedido'] = pd.to_numeric(df['ID_Pedido']).astype(int)
+
+    mapa = {
+        "Pendente": "🔴 Pendente",
+        "Em Produção": "🟡 Em Produção",
+        "Entregue": "✅ Entregue",
+        "Cancelado": "🚫 Cancelado"
+    }
+    df['Status'] = df['Status'].replace(mapa)
+
+    invalid_status = ~df['Status'].isin(OPCOES_STATUS)
+    if invalid_status.any():
+        logger.warning(f"{invalid_status.sum()} pedidos com status inválido, ajustando")
+        df.loc[invalid_status, 'Status'] = "🔴 Pendente"
+
+    for c in ["Cliente", "Status", "Pagamento", "Observacoes"]:
+        df[c] = df[c].fillna("").astype(str)
+
+    df["Contato"] = df["Contato"].fillna("").astype(str).str.replace(".0", "", regex=False)
+
+    df["Extra"] = df["Extra"].apply(
+        lambda x: str(x).strip().lower() in ('true', '1') if pd.notna(x) and str(x).strip() not in ('', 'nan') else False
+    )
+    df["Vegano"] = df["Vegano"].apply(
+        lambda x: str(x).strip().lower() in ('true', '1') if pd.notna(x) and str(x).strip() not in ('', 'nan') else False
+    )
+    df["Delivery"] = df["Delivery"].apply(
+        lambda x: str(x).strip().lower() in ('true', '1') if pd.notna(x) and str(x).strip() not in ('', 'nan') else False
+    )
+
+    invalid_payment = ~df['Pagamento'].isin(OPCOES_PAGAMENTO)
+    if invalid_payment.any():
+        logger.warning(f"{invalid_payment.sum()} pedidos com pagamento inválido, ajustando")
+        df.loc[invalid_payment, 'Pagamento'] = "NÃO PAGO"
+
+    logger.info(f"Pedidos carregados: {len(df)} registros")
+    return df[colunas_padrao]
+
+def _serializar_data(x):
+    if hasattr(x, 'strftime'):
+        try:
+            return x.strftime('%Y-%m-%d') if pd.notna(x) else ""
+        except Exception:
+            return ""
+    s = str(x).strip()
+    if not s or s in ('nan', 'NaT', 'None'):
+        return ""
+    try:
+        return datetime.strptime(s[:10], '%Y-%m-%d').strftime('%Y-%m-%d')
+    except ValueError:
+        pass
+    try:
+        return datetime.strptime(s, '%d/%m/%Y').strftime('%Y-%m-%d')
+    except ValueError:
+        pass
+    logger.warning(f"Data irreconhecível ao salvar: '{x}'")
+    return ""
+
+
+def _serializar_hora(x, default="12:00"):
+    if isinstance(x, time):
+        return x.strftime('%H:%M')
+    s = str(x).strip() if x is not None else ""
+    return s if s and s not in ('nan', 'NaT', 'None', 'nat') else default
+
+
+def _serializar_hora_entrega(x):
+    return _serializar_hora(x, default="")
+
+
+def _texto_logico(x):
+    return "True" if x is True or (isinstance(x, str) and x.lower() == 'true') else "False"
+
+
+def _serializar_pedidos(df):
+    """Valida e converte para o formato gravado (o mesmo no CSV e no banco)."""
+    salvar = validar_pedidos(df)
+    salvar['Data'] = salvar['Data'].apply(_serializar_data)
+    salvar['Hora'] = salvar['Hora'].apply(_serializar_hora)
+    # Hora_Entrega pode não existir em DataFrames vindos do Sheets (retrocompatibilidade)
+    if 'Hora_Entrega' not in salvar.columns:
+        salvar['Hora_Entrega'] = ""
+    salvar['Hora_Entrega'] = salvar['Hora_Entrega'].apply(_serializar_hora_entrega)
+    salvar['Contato'] = salvar['Contato'].fillna("").astype(str).str.replace(".0", "", regex=False)
+    # Entrada (pagamento antecipado) pode não existir em DataFrames antigos/Sheets
+    if 'Entrada' not in salvar.columns:
+        salvar['Entrada'] = 0.0
+    salvar['Entrada'] = pd.to_numeric(salvar['Entrada'], errors='coerce').fillna(0.0)
+    for coluna in ('Extra', 'Vegano', 'Delivery'):
+        if coluna not in salvar.columns:
+            salvar[coluna] = "False"
+        salvar[coluna] = salvar[coluna].apply(_texto_logico)
+    return salvar
+
+
+def _revisao_esperada(df, substituir):
+    """None libera a substituição explícita; sem revisão conta como sessão desatualizada."""
+    return None if substituir else df.attrs.get('revisao_arquivo', 'sem-revisao')
+
+
 @transacional
 def salvar_pedidos(df, *, substituir=False):
-    """Salva pedidos com backup automático, file locking e transação."""
+    """Salva pedidos: no banco (transação) ou no CSV (trava, backup e escrita atômica)."""
     if df is None or not isinstance(df, pd.DataFrame):
         logger.error("DataFrame inválido para salvar")
+        return False
+
+    try:
+        if banco.ativo():
+            nova = banco.gravar_pedidos(_serializar_pedidos(df).to_dict('records'),
+                                        _revisao_esperada(df, substituir))
+            logger.info(f"✅ Pedidos salvos no banco: {len(df)} registros ({nova})")
+            return True
+    except Exception as e:
+        logger.error(f"Erro ao salvar pedidos no banco: {e}", exc_info=True)
         return False
 
     backup_path = None
@@ -414,7 +529,7 @@ def salvar_pedidos(df, *, substituir=False):
             conferir_revisao(df, ARQUIVO_PEDIDOS, substituir)
             backup_path = criar_backup_com_timestamp(ARQUIVO_PEDIDOS)
 
-            salvar = validar_pedidos(df)
+            salvar = _serializar_pedidos(df)
             maior = int(pd.to_numeric(salvar.ID_Pedido).max()) if len(salvar) else 0
             if backup_path and 'ultimo_id' not in meta_local():
                 anteriores = pd.read_csv(backup_path, usecols=['ID_Pedido'])
@@ -422,66 +537,6 @@ def salvar_pedidos(df, *, substituir=False):
                     maior = max(maior, int(pd.to_numeric(anteriores.ID_Pedido).max()))
             if maior > meta_local().get("ultimo_id", 0):
                 atualizar_meta(ultimo_id=maior)
-
-            def _serializar_data(x):
-                if hasattr(x, 'strftime'):
-                    try:
-                        return x.strftime('%Y-%m-%d') if pd.notna(x) else ""
-                    except Exception:
-                        return ""
-                s = str(x).strip()
-                if not s or s in ('nan', 'NaT', 'None'):
-                    return ""
-                try:
-                    return datetime.strptime(s[:10], '%Y-%m-%d').strftime('%Y-%m-%d')
-                except ValueError:
-                    pass
-                try:
-                    return datetime.strptime(s, '%d/%m/%Y').strftime('%Y-%m-%d')
-                except ValueError:
-                    pass
-                logger.warning(f"Data irreconhecível ao salvar: '{x}'")
-                return ""
-
-            salvar['Data'] = salvar['Data'].apply(_serializar_data)
-
-            def _serializar_hora(x, default="12:00"):
-                if isinstance(x, time):
-                    return x.strftime('%H:%M')
-                s = str(x).strip() if x is not None else ""
-                return s if s and s not in ('nan', 'NaT', 'None', 'nat') else default
-
-            def _serializar_hora_entrega(x):
-                if isinstance(x, time):
-                    return x.strftime('%H:%M')
-                s = str(x).strip() if x is not None else ""
-                return s if s and s not in ('nan', 'NaT', 'None', 'nat') else ""
-
-            salvar['Hora'] = salvar['Hora'].apply(_serializar_hora)
-            # Hora_Entrega pode não existir em DataFrames vindos do Sheets (retrocompatibilidade)
-            if 'Hora_Entrega' not in salvar.columns:
-                salvar['Hora_Entrega'] = ""
-            salvar['Hora_Entrega'] = salvar['Hora_Entrega'].apply(_serializar_hora_entrega)
-            salvar['Contato'] = salvar['Contato'].fillna("").astype(str).str.replace(".0", "", regex=False)
-            # Entrada (pagamento antecipado) pode não existir em DataFrames antigos/Sheets
-            if 'Entrada' not in salvar.columns:
-                salvar['Entrada'] = 0.0
-            salvar['Entrada'] = pd.to_numeric(salvar['Entrada'], errors='coerce').fillna(0.0)
-            if 'Extra' not in salvar.columns:
-                salvar['Extra'] = "False"
-            salvar['Extra'] = salvar['Extra'].apply(
-                lambda x: "True" if x is True or (isinstance(x, str) and x.lower() == 'true') else "False"
-            )
-            if 'Vegano' not in salvar.columns:
-                salvar['Vegano'] = "False"
-            salvar['Vegano'] = salvar['Vegano'].apply(
-                lambda x: "True" if x is True or (isinstance(x, str) and x.lower() == 'true') else "False"
-            )
-            if 'Delivery' not in salvar.columns:
-                salvar['Delivery'] = "False"
-            salvar['Delivery'] = salvar['Delivery'].apply(
-                lambda x: "True" if x is True or (isinstance(x, str) and x.lower() == 'true') else "False"
-            )
 
             temp_file = f"{ARQUIVO_PEDIDOS}.tmp"
             salvar.to_csv(temp_file, index=False)
@@ -511,9 +566,20 @@ def salvar_pedidos(df, *, substituir=False):
 
 @transacional
 def salvar_clientes(df, *, substituir=False):
-    """Salva clientes com backup automático, file locking e transação."""
+    """Salva clientes: no banco (transação) ou no CSV (trava, backup e escrita atômica)."""
     if df is None or not isinstance(df, pd.DataFrame):
         logger.error("DataFrame inválido para salvar")
+        return False
+
+    try:
+        if banco.ativo():
+            registros = df.reindex(columns=["Nome", "Contato", "Observacoes"]).fillna("")
+            registros['Contato'] = registros['Contato'].astype(str).str.replace(".0", "", regex=False)
+            nova = banco.gravar_clientes(registros.to_dict('records'), _revisao_esperada(df, substituir))
+            logger.info(f"Clientes salvos no banco: {len(df)} registros ({nova})")
+            return True
+    except Exception as e:
+        logger.error(f"Erro ao salvar clientes no banco: {e}", exc_info=True)
         return False
 
     backup_path = None
@@ -549,11 +615,39 @@ def salvar_clientes(df, *, substituir=False):
 # ==============================================================================
 # HISTÓRICO DE ALTERAÇÕES
 # ==============================================================================
+COLUNAS_HISTORICO = ["Timestamp", "Tipo", "ID_Pedido", "Campo", "Valor_Antigo", "Valor_Novo"]
+
+
+def carregar_historico():
+    """Log de alterações (mais antigo primeiro); vazio se ainda não houver."""
+    if banco.ativo():
+        return pd.DataFrame(banco.ler_historico(), columns=COLUNAS_HISTORICO)
+    if os.path.exists(ARQUIVO_HISTORICO):
+        return pd.read_csv(ARQUIVO_HISTORICO)
+    return pd.DataFrame(columns=COLUNAS_HISTORICO)
+
+
+@transacional
+def limpar_historico():
+    if banco.ativo():
+        banco.substituir_historico([])
+    elif os.path.exists(ARQUIVO_HISTORICO):
+        os.remove(ARQUIVO_HISTORICO)
+
+
 @transacional
 def salvar_historico(df):
     """Salva histórico de alterações com backup automático, file locking e transação."""
     if df is None or not isinstance(df, pd.DataFrame):
         logger.error("DataFrame inválido para salvar histórico")
+        return False
+
+    try:
+        if banco.ativo():
+            banco.substituir_historico(df.to_dict('records'))
+            return True
+    except Exception as e:
+        logger.error(f"Erro ao salvar histórico no banco: {e}", exc_info=True)
         return False
 
     backup_path = None
@@ -598,6 +692,11 @@ def registrar_alteracao(tipo, id_pedido, campo, valor_antigo, valor_novo):
             "Valor_Novo": str(valor_novo)[:100]
         }
 
+        if banco.ativo():
+            banco.registrar_historico(registro)
+            logger.info(f"Alteração registrada no banco: {tipo} - Pedido {id_pedido}")
+            return True
+
         backup_path = None
         with file_lock(ARQUIVO_HISTORICO):
             if os.path.exists(ARQUIVO_HISTORICO):
@@ -620,3 +719,57 @@ def registrar_alteracao(tipo, id_pedido, campo, valor_antigo, valor_novo):
     except Exception as e:
         logger.error(f"❌ Erro registrar alteração: {e}", exc_info=True)
         return False  # ✅ Falha
+
+
+# ==============================================================================
+# BANCO (SUPABASE): cópia coerente e migração única
+# ==============================================================================
+@transacional
+def carregar_instantaneo():
+    """(pedidos, clientes, config, assinatura) coerentes entre si, para o backup no Sheets."""
+    from config import carregar_config, validar_config
+    from storage import assinatura_dados
+    if banco.ativo():
+        linhas_p, linhas_c, config, assinatura = banco.instantaneo()
+        df_p = pd.DataFrame(linhas_p, columns=list(COLUNAS_PEDIDOS))
+        if len(df_p):
+            df_p = _normalizar_pedidos(validar_pedidos(df_p))
+        df_c = pd.DataFrame(linhas_c, columns=["Nome", "Contato", "Observacoes"]).fillna("")
+        return df_p, df_c, validar_config(config), assinatura
+    # No modo arquivo a trava (decorador) já impede gravações entre as leituras.
+    return carregar_pedidos(), carregar_clientes(), carregar_config(), assinatura_dados()
+
+
+@transacional
+def migrar_para_banco():
+    """Copia a base local (CSV) para o Supabase, confere e ativa o modo banco.
+
+    Retorna (ok, mensagem). Não apaga os arquivos locais: se o segredo do banco
+    for removido, o app volta a usá-los (e ao backup do Sheets).
+    """
+    from config import carregar_config
+    from integridade import precisa_recuperar
+    try:
+        if not banco.configurado():
+            return False, 'Banco não configurado. Adicione [supabase] db_url nos secrets.'
+        if banco.ativo():
+            return False, 'O banco já está em uso; a migração foi feita antes.'
+        df_p, df_c = carregar_pedidos(), carregar_clientes()
+        if precisa_recuperar(ARQUIVO_PEDIDOS, df_p) or precisa_recuperar(ARQUIVO_CLIENTES, df_c):
+            return False, 'Base local incompleta. Recupere os dados do Sheets antes de migrar.'
+        config = carregar_config()
+        historico = carregar_historico().fillna('').astype(str).to_dict('records')
+        ultimo = meta_local().get('ultimo_id', 0)
+        n_p, n_c = banco.migrar(_serializar_pedidos(df_p).to_dict('records'),
+                                df_c.reindex(columns=["Nome", "Contato", "Observacoes"]).fillna("").to_dict('records'),
+                                config, historico, ultimo)
+        banco.resetar()
+        if not banco.ativo():
+            return False, 'Migração gravada, mas o banco não confirmou a ativação. Recarregue a página.'
+        if len(carregar_pedidos()) != len(df_p) or len(carregar_clientes()) != len(df_c):
+            return False, 'Contagem divergente após migrar. Não use o app e consulte o suporte.'
+        logger.info(f"Migração para o banco concluída: {n_p} pedidos, {n_c} clientes")
+        return True, f'Migração concluída: {n_p} pedidos e {n_c} clientes agora estão no banco.'
+    except Exception as e:
+        logger.error(f'Migração para o banco não concluída: {e}', exc_info=True)
+        return False, f'Migração não concluída: {e}. Nada mudou: o app continua com os arquivos e o Sheets.'
