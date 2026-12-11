@@ -56,6 +56,7 @@ def nuvem(ambiente, monkeypatch):
     return livro
 
 
+@pytest.mark.somente_arquivo
 def test_hibernacao_e_falha_entre_abas(nuvem, monkeypatch):
     import sheets, database, config
     assert sheets.sincronizar_com_sheets()[0]
@@ -76,6 +77,7 @@ def test_hibernacao_e_falha_entre_abas(nuvem, monkeypatch):
     assert '1 pedidos' in msg
 
 
+@pytest.mark.somente_arquivo
 def test_ausente_ou_truncado_bloqueia_envio(nuvem):
     import sheets, database, config
     p = Path(config.ARQUIVO_PEDIDOS)
@@ -101,6 +103,7 @@ def test_legado_divergente_e_copia_alterada(nuvem):
     assert not sheets.sincronizar_com_sheets('receber')[0]
 
 
+@pytest.mark.somente_arquivo
 def test_sobrevivente_e_preservado(nuvem):
     import sheets, database, config
     p = database.carregar_pedidos()
@@ -147,6 +150,7 @@ def test_cadastro_pendente_pode_ser_concluido(ambiente, monkeypatch):
     assert 'Pessoa sem cadastro' in set(database.carregar_clientes().Nome)
 
 
+@pytest.mark.somente_arquivo
 def test_boot_pela_tela(nuvem, monkeypatch):
     import config, sheets
     from streamlit.testing.v1 import AppTest
@@ -167,6 +171,7 @@ def test_boot_pela_tela(nuvem, monkeypatch):
     assert any('Base disponível' in item.value for item in at.info)
 
 
+@pytest.mark.somente_arquivo
 def test_backup_lista_as_abas_uma_vez_e_continua_recuperavel(nuvem, monkeypatch):
     """Cada planilha.worksheet() custa uma ida ao Google; o backup lista as abas uma vez só."""
     import sheets, database, config

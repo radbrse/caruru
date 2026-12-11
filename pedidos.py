@@ -64,10 +64,10 @@ def criar_pedido(cliente, caruru, bobo, data, hora, status, pagamento, contato, 
     # Leitura, ID e gravação sob a mesma transação.
     df_p = carregar_pedidos()
     from config import ARQUIVO_PEDIDOS, ARQUIVO_CLIENTES
-    from integridade import meta_local, precisa_recuperar
+    from integridade import ultimo_id_registrado, precisa_recuperar
     if precisa_recuperar(ARQUIVO_PEDIDOS, df_p) or precisa_recuperar(ARQUIVO_CLIENTES, carregar_clientes()):
         return None, ['Base incompleta. Abra uma nova sessão para recuperar os dados antes de cadastrar.'], avisos
-    nid = max(gerar_id_sequencial(df_p), meta_local().get('ultimo_id', 0) + 1)
+    nid = max(gerar_id_sequencial(df_p), ultimo_id_registrado() + 1)
     try:
         val = calcular_total(qc, qb, dc)
     except ValueError as e:

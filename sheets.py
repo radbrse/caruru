@@ -9,7 +9,8 @@ import streamlit as st
 import pandas as pd
 from pathlib import Path
 import copias_sheets as copias
-from integridade import atualizar_meta, combinar_sobrevivente, meta_local, precisa_recuperar
+from integridade import combinar_sobrevivente, precisa_recuperar, registrar_ultimo_id, ultimo_id_registrado
+import banco
 from config import ARQUIVO_PEDIDOS, ARQUIVO_CLIENTES
 
 from config import logger, agora_brasil
@@ -34,11 +35,16 @@ def conectar_google_sheets():
         return None
 
     try:
-        if "gcp_service_account" not in st.secrets:
+        import json
+        import os
+        if os.environ.get("GCP_SERVICE_ACCOUNT", "").strip():
+            # GitHub Actions (backup agendado): credencial em JSON no ambiente.
+            creds_dict = json.loads(os.environ["GCP_SERVICE_ACCOUNT"])
+        elif "gcp_service_account" in st.secrets:
+            creds_dict = dict(st.secrets["gcp_service_account"])
+        else:
             logger.warning("Credenciais Google Sheets não configuradas")
             return None
-
-        creds_dict = dict(st.secrets["gcp_service_account"])
 
         scopes = [
             'https://www.googleapis.com/auth/spreadsheets',
@@ -245,16 +251,14 @@ def salvar_config_negocio(client, config):
 
 @transacional
 def sincronizar_com_sheets(modo='enviar'):
-    from database import carregar_pedidos, carregar_clientes, restaurar_conjunto
-    from config import carregar_config
+    from database import carregar_pedidos, carregar_clientes, restaurar_conjunto, carregar_instantaneo
     try:
         client = conectar_google_sheets()
         if not client:
             raise RuntimeError('Não foi possível conectar ao Google Sheets')
         if modo == 'enviar':
-            # Snapshot do disco, nunca da sessão. A trava também serializa uploads.
-            config = carregar_config()
-            df_pedidos, df_clientes = carregar_pedidos(), carregar_clientes()
+            # Cópia da base (disco ou banco), nunca da sessão; lida de uma vez, com a assinatura.
+            df_pedidos, df_clientes, config, assinatura = carregar_instantaneo()
             for arquivo, tabela in [(ARQUIVO_PEDIDOS, df_pedidos), (ARQUIVO_CLIENTES, df_clientes)]:
                 if precisa_recuperar(arquivo, tabela):
                     raise ValueError('Base local ausente ou vazia sem confirmação. Recupere os dados antes do envio.')
@@ -285,7 +289,7 @@ def sincronizar_com_sheets(modo='enviar'):
                     copias.publicar(planilha, df_pedidos, df_clientes, config)
                 else:
                     copias.publicar(planilha, df_pedidos, df_clientes, config, meta)
-                registrar_resultado_backup(True)
+                registrar_resultado_backup(True, assinatura=assinatura)
                 try:
                     planilha.worksheet('Backups_Log').append_row(
                         [agora_brasil().strftime('%Y-%m-%d %H:%M:%S'), 'Backup confirmado', len(df_pedidos), len(df_clientes)])
@@ -306,7 +310,7 @@ def sincronizar_com_sheets(modo='enviar'):
                 momento = copias.conferir_legado(planilha, df_pedidos, df_clientes)
             config = ler_config_negocio(client) or (meta['config'] if meta else None)
             preservados = []
-            if modo == 'recuperar':
+            if modo == 'recuperar' and not banco.ativo():
                 for arquivo, carregar in [(ARQUIVO_PEDIDOS, carregar_pedidos), (ARQUIVO_CLIENTES, carregar_clientes)]:
                     if Path(arquivo).exists():
                         local = carregar()
@@ -326,7 +330,7 @@ def sincronizar_com_sheets(modo='enviar'):
             st.session_state.clientes = carregar_clientes()
             st.session_state.config = config
             if meta:
-                atualizar_meta(ultimo_id=max(meta_local().get('ultimo_id', 0), meta['ultimo_id']))
+                registrar_ultimo_id(max(ultimo_id_registrado(), meta['ultimo_id']))
             msg = f"Base disponível: {len(df_pedidos)} pedidos e {len(df_clientes)} clientes. Backup: {momento}."
             if preservados:
                 msg += ' Mantida a cópia local de ' + ' e '.join(preservados) + '.'
@@ -462,6 +466,11 @@ def sincronizar_automaticamente(operacao='geral'):
         'total_tentativas': 0, 'sucessos': 0, 'falhas': 0,
         'ultima_sync': None, 'ultimo_status': None, 'ultimo_erro': None,
     })
+    if banco.ativo():
+        # O dado já está no banco; a cópia no Sheets roda de hora em hora (GitHub Actions)
+        # ou pelo botão "Confirmar backup agora". Nada de Google dentro do clique.
+        stats['ultimo_status'] = '🗄️ BANCO'
+        return
     if not st.session_state.get('sync_automatico_habilitado', False):
         stats['ultimo_status'] = '⚪ DESABILITADO'
         return

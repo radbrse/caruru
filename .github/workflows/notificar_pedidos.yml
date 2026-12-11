@@ -24,11 +24,13 @@ jobs:
           python-version: "3.11"
 
       - name: Instalar dependências
-        run: pip install gspread google-auth requests
+        run: pip install gspread google-auth requests "psycopg[binary]>=3.2,<4" "psycopg-pool>=3.2,<4"
 
       - name: Enviar notificação Telegram
         env:
           GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # Opcional: com ele, os pedidos vêm do banco (a cópia no Sheets pode estar 1 h atrasada).
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: python notificador.py

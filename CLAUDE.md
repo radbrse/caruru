@@ -1,8 +1,18 @@
 # Cantinho do Caruru — Documentação Técnica
 
-Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.6.1**.
+Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.7**.
 
 ---
+
+## Banco 21.7 (11/12/2026) — Supabase como base principal
+
+- `banco.py` (psycopg 3 + pool, pooler do Supabase): tabelas `pedidos`, `clientes`, `historico_alteracoes`, `app_meta` (criadas pelo app; RLS ligado, sem acesso pelos papéis `anon`/`authenticated`). Regras no banco: número único, quantidades/valores ≥ 0, data obrigatória, entrada ≤ valor.
+- **Modo banco só depois da migração** (`app_meta.migrado`). Com `[supabase] db_url` nos secrets e sem migrar, tudo segue no CSV + Sheets. A migração (Manutenção → Banco de dados → `database.migrar_para_banco`) copia pedidos, clientes, preço, histórico e último número, confere por releitura na mesma transação e só então ativa. Os CSV não são apagados: tirar o segredo volta ao modo arquivo (recuperando do Sheets).
+- Mesma interface para as telas: `carregar_*`/`salvar_*` mantêm a revisão em `df.attrs['revisao_arquivo']` (no banco, `db:N` em `app_meta.rev_*`, travada com `FOR UPDATE`); sessão desatualizada → `salvar_*` devolve False. Gravação = substituir a tabela na transação. `restaurar_conjunto` no banco é uma transação só.
+- Banco configurado mas fora do ar → `banco.BancoIndisponivel`; **nunca** cair para o CSV (dividiria a base). O app mostra o aviso com "Tentar novamente".
+- No modo banco o clique não chama o Google: `sincronizar_automaticamente` só marca `🗄️ BANCO`. A cópia no Sheets roda em `backup_sheets.py` (workflow `backup_sheets.yml`, de hora em hora, só quando a assinatura mudou) e no botão "Confirmar backup agora". `carregar_instantaneo()` lê dados + assinatura juntos; `registrar_resultado_backup(..., assinatura=)` grava a da cópia enviada (em `app_meta.backup_sheets`). `estado_backup` no banco: verde se a cópia é recente (≤ 3 h), amarelo se atrasada, vermelho se a última falhou.
+- `notificador.py` lê os pedidos do banco quando `SUPABASE_DB_URL` existe (o Sheets pode estar 1 h atrasado) e volta ao Sheets se o banco não responder. Os jobs mantêm o projeto grátis ativo (pausa após 7 dias sem uso).
+- Testes: `CARURU_MODO_TESTE=banco` roda a suíte inteira contra Postgres (pgserver local ou `TEST_DATABASE_URL` no CI); `@pytest.mark.somente_arquivo` marca cenários de hibernação/arquivo. `tests/test_banco.py` cobre migração, conflito, atomicidade, backup agendado e notificador. Passo a passo de ativação: `docs/SUPABASE.md`.
 
 ## Desempenho 21.6 (11/12/2026)
 
@@ -44,6 +54,8 @@ telegram_envio.py   — Divisão e envio confirmado de mensagens
 ui.py               — Estilo global e blocos visuais (cabeçalho, cartões, selos, lateral, login)
 icones.py           — Ícones SVG dos selos e cartões
 sheets.py           — Integração Google Sheets (backup em nuvem + restauração)
+banco.py            — Supabase/Postgres: transações, revisões, migração (ativo só após migrar)
+backup_sheets.py    — Cópia agendada banco → Sheets (GitHub Actions)
 pedidos.py          — CRUD de pedidos + sincronização de clientes
 utils.py            — Validações (telefone, hora), formatação (BRL, WhatsApp links), badges HTML
 pdf.py              — Geração de PDFs (recibos, lista de pedidos, clientes)

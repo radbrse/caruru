@@ -95,15 +95,16 @@ def test_todas_buscas_textuais_sao_literais(ambiente):
 
 
 def test_restore_download_parcial_nao_grava(ambiente,monkeypatch):
-    import sheets
-    antes=Path('banco_de_dados_caruru.csv').read_bytes()
+    import sheets,database
+    antes=database.carregar_pedidos().to_csv(index=False)
     monkeypatch.setattr(sheets,'conectar_google_sheets',lambda:object())
     monkeypatch.setattr(sheets,'carregar_do_sheets',lambda c,a:(pd.DataFrame([ambiente[1]]),'ok') if a=='Pedidos' else (None,'falha'))
     ok,msg=sheets.sincronizar_com_sheets('receber')
     assert not ok
-    assert Path('banco_de_dados_caruru.csv').read_bytes()==antes
+    assert database.carregar_pedidos().to_csv(index=False)==antes
 
 
+@pytest.mark.somente_arquivo
 @pytest.mark.parametrize('alvo',['clientes','config'])
 def test_restore_falha_segunda_gravacao_rollback(ambiente,monkeypatch,alvo):
     import database,config
@@ -125,6 +126,7 @@ def test_restore_vazio_com_cabecalhos_e_config(ambiente):
     assert config.obter_preco_base()==90
 
 
+@pytest.mark.somente_arquivo
 def test_preco_recuperado_sem_default(ambiente,monkeypatch):
     import config,sheets
     Path('config.json').unlink()
@@ -133,6 +135,7 @@ def test_preco_recuperado_sem_default(ambiente,monkeypatch):
     assert config.obter_preco_base()==95
 
 
+@pytest.mark.somente_arquivo
 def test_preco_ausente_ou_rede_nao_cria_70(ambiente,monkeypatch):
     import config,sheets
     Path('config.json').unlink()
@@ -144,6 +147,7 @@ def test_preco_ausente_ou_rede_nao_cria_70(ambiente,monkeypatch):
     assert not Path('config.json').exists()
 
 
+@pytest.mark.somente_arquivo
 def test_preco_so_muda_apos_confirmacao_remota(ambiente,monkeypatch):
     import config,sheets
     monkeypatch.setattr(sheets,'conectar_google_sheets',lambda:object())
@@ -157,6 +161,7 @@ def test_preco_so_muda_apos_confirmacao_remota(ambiente,monkeypatch):
     assert config.obter_preco_base()==99
 
 
+@pytest.mark.somente_arquivo
 def test_backup_indicador_exige_assinatura_confirmada(ambiente):
     from storage import estado_backup,registrar_resultado_backup
     import config
@@ -264,12 +269,15 @@ def test_backup_zip_inclui_preco_e_disco_atual(ambiente):
 def test_edicao_cliente_rollback_antes_de_publicar_sessao(ambiente,monkeypatch):
     import database
     from views.clientes import _salvar_edicao_cliente
-    antes=Path('banco_de_dados_caruru.csv').read_bytes()
+    antes=database.carregar_pedidos().to_csv(index=False)
     sessao=st.session_state.pedidos.copy(deep=True)
     monkeypatch.setattr(database,'salvar_clientes',lambda *a,**k:False)
+    import banco
+    def falha(*a,**k):raise RuntimeError('falha simulada nos clientes')
+    monkeypatch.setattr(banco,'_escrever_clientes',falha)  # no banco é uma transação só
     ok,msg=_salvar_edicao_cliente('Cliente Teste','Novo nome','', 'obs')
     assert not ok
-    assert Path('banco_de_dados_caruru.csv').read_bytes()==antes
+    assert database.carregar_pedidos().to_csv(index=False)==antes
     pd.testing.assert_frame_equal(sessao,st.session_state.pedidos)
 
 
@@ -306,6 +314,7 @@ def test_falha_limpeza_remota_nao_confirma_backup(ambiente,monkeypatch):
     assert not sheets.salvar_no_sheets(object(),'Pedidos',st.session_state.pedidos)[0]
 
 
+@pytest.mark.somente_arquivo
 def test_corrupto_nao_vira_base_vazia(ambiente):
     import database
     Path('banco_de_dados_caruru.csv').write_text('"CSV sem fechar',encoding='utf-8')
@@ -323,6 +332,7 @@ def test_roundtrip_preserva_17_colunas_e_flags(ambiente):
     assert all(bool(result.iloc[0][c]) for c in ['Extra','Vegano','Delivery'])
 
 
+@pytest.mark.somente_arquivo
 def test_preco_indisponivel_nao_salva_pedido_gratis(ambiente,monkeypatch):
     import utils,pedidos
     def falha():raise RuntimeError('Preço não recuperado')
@@ -343,6 +353,7 @@ def test_notificador_nao_marca_dia_em_envio_parcial(ambiente,monkeypatch):
     monkeypatch.setattr(notificador,'obter_hora_notificacao',lambda c:0)
     monkeypatch.setattr(notificador,'obter_ultima_data_envio',lambda c:'')
     monkeypatch.setattr(notificador,'carregar_pedidos_amanha',lambda *a:[ambiente[1]])
+    monkeypatch.setattr(notificador,'carregar_pedidos_do_banco',lambda *a:None)  # fonte: Sheets falso
     marcacoes=[]
     monkeypatch.setattr(notificador,'salvar_ultima_data_envio',lambda *a:marcacoes.append(a))
     def falha(*a):raise EnvioTelegramParcial('1/3 partes confirmadas')

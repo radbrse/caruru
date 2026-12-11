@@ -72,7 +72,7 @@ COLUNAS_PEDIDOS_OPCIONAIS_DEFAULTS = {
 }
 
 PRECO_BASE = 70.0
-VERSAO = "21.6.1"
+VERSAO = "21.7"
 MAX_BACKUP_FILES = 5
 CACHE_TIMEOUT = 60
 
@@ -100,6 +100,12 @@ def validar_config(dados):
 @transacional
 def carregar_config():
     """Recupera preço persistido; nunca recria silenciosamente um default."""
+    import banco
+    if banco.ativo():
+        dados = banco.ler_config()
+        if dados is None:
+            raise PrecoNaoConfigurado('Preço ainda não cadastrado no banco. Confirme o preço vigente para continuar.')
+        return validar_config(dados)
     if os.path.exists(ARQUIVO_CONFIG) and not Path('.config-recuperar').exists():
         try:
             with open(ARQUIVO_CONFIG, encoding='utf-8') as handle:
@@ -128,7 +134,11 @@ def carregar_config():
 
 @transacional
 def salvar_config(config):
+    import banco
     try:
+        if banco.ativo():
+            banco.gravar_config(validar_config(config))
+            return True
         escrever_json(ARQUIVO_CONFIG, validar_config(config))
         return True
     except Exception as e:
@@ -147,6 +157,13 @@ def atualizar_preco_base(novo_preco):
     from sheets import conectar_google_sheets, salvar_config_negocio
     try:
         dados = validar_config({'preco_base': novo_preco})
+        import banco
+        if banco.ativo():
+            # Banco é a fonte da verdade; o Sheets recebe o preço na próxima cópia.
+            if not salvar_config(dados):
+                return False, 'Não foi possível salvar o preço no banco. Tente novamente.'
+            st.session_state.config = dados
+            return True, f"Preço base salvo: R$ {dados['preco_base']:.2f}"
         client = conectar_google_sheets()
         if not client:
             return False, 'Não foi possível conectar ao Sheets. Preço não alterado.'
