@@ -1,6 +1,5 @@
 """Página de Gerenciamento de Todos os Pedidos."""
 
-import io
 import time as time_module
 from datetime import time, timedelta
 
@@ -440,17 +439,15 @@ def render():
     # Backup
     with st.expander("Backup e restauração", icon=":material/save:"):
         st.markdown("**Fazer backup**")
-        try:
-            from database import exportar_backup_zip
-            buf = io.BytesIO(exportar_backup_zip())
-            st.download_button(
-                "Baixar backup completo (ZIP)",
-                buf.getvalue(),
-                f"backup_caruru_{hoje_brasil()}.zip",
-                "application/zip"
-            )
-        except Exception as e:
-            st.error(f"Erro backup: {e}")
+        # O ZIP é montado só no clique (callable): montá-lo a cada interação da tela
+        # relia pedidos, clientes e histórico inteiros do banco em toda busca ou filtro.
+        from database import exportar_backup_zip
+        st.download_button(
+            "Baixar backup completo (ZIP)",
+            exportar_backup_zip,
+            f"backup_caruru_{hoje_brasil()}.zip",
+            "application/zip"
+        )
 
         st.markdown("**Restaurar pedidos**")
         up = st.file_uploader("Arquivo de pedidos (CSV)", type="csv", key="rest_ped")
