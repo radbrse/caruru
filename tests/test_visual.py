@@ -199,3 +199,20 @@ def test_listas_longas_em_paginas(tmp_path, monkeypatch):
     at.button(key='btn_sel_todos_hist').click().run()
     assert sum(c.value for c in at.checkbox) == 30  # só as linhas exibidas
     assert any('Excluir 30 selecionado(s)' in b.label for b in at.button)
+
+
+def test_tela_nova_com_modulo_antigo_em_memoria(tmp_path, monkeypatch):
+    """Streamlit Cloud ao publicar com o app aberto: views/historico.py novo, ui.py antigo."""
+    import sys
+    import types
+    import ui
+    antigo = types.ModuleType('ui')
+    antigo.__dict__.update({k: v for k, v in vars(ui).items() if k not in ('paginar', 'mostrar_mais')})
+    monkeypatch.setitem(sys.modules, 'ui', antigo)
+    monkeypatch.delitem(sys.modules, 'views.historico', raising=False)
+    at = _app(tmp_path, monkeypatch, [_pedido(1, 'Ana', '✅ Entregue', pagamento='PAGO')])
+    at.run()
+    at.radio(key='menu_tela').set_value('hist').run()
+    assert not at.exception
+    assert '3 kg de caruru' in _texto(at)
+    assert hasattr(sys.modules['ui'], 'paginar')

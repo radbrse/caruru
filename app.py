@@ -14,6 +14,7 @@ Módulos:
 """
 
 import os
+import sys
 import streamlit as st
 
 # --- CONFIGURAÇÃO DA PÁGINA (deve ser primeiro comando Streamlit) ---
@@ -284,4 +285,24 @@ with st.sidebar:
 # ==============================================================================
 # ROTEAMENTO DE PÁGINAS
 # ==============================================================================
-importlib.import_module(TELAS[tela][2]).render()
+# Ao publicar uma versão com o app aberto, o Streamlit Cloud pode recarregar uma
+# tela nova e manter em memória um módulo antigo do qual ela depende (ex.: a tela
+# pede ui.paginar e o ui.py carregado ainda é o anterior). Nesse caso descartamos
+# os módulos sem estado (telas e auxiliares) e importamos de novo, uma vez.
+# config, storage, database, sheets e auth ficam: guardam logger, trava e conexão.
+_SEM_ESTADO = {'ui', 'icones', 'utils', 'financeiro', 'telegram_format', 'pdf',
+               'pedidos', 'integridade', 'copias_sheets'}
+
+
+def _abrir_tela(modulo):
+    try:
+        return importlib.import_module(modulo)
+    except ImportError as erro:
+        logger.warning(f"Módulos de versões diferentes em memória ({erro}); recarregando as telas.")
+        for nome in [n for n in sys.modules if n.startswith('views.') or n in _SEM_ESTADO]:
+            sys.modules.pop(nome, None)
+        importlib.invalidate_caches()
+        return importlib.import_module(modulo)
+
+
+_abrir_tela(TELAS[tela][2]).render()
