@@ -16,6 +16,7 @@ import logging
 import math
 import os
 import threading
+import time
 from contextlib import contextmanager
 from datetime import date, datetime
 
@@ -86,6 +87,10 @@ end $$;
 
 HISTORICO_MAX = 5000
 ESPERA_CONEXAO = 12  # segundos até avisar que o banco não respondeu
+# app_meta (preço, revisões, estado da cópia) muda pouco e é lida em toda tela:
+# fica em memória. Gravações deste processo invalidam na hora; o prazo cobre só
+# quem grava de fora (a cópia agendada no GitHub).
+CACHE_META_SEGUNDOS = 30
 
 
 class BancoIndisponivel(RuntimeError):
@@ -101,6 +106,8 @@ _pool = None
 _pool_url = None
 _esquema_ok = set()
 _ativo = {}
+_metas = {"geracao": 0, "url": None, "quando": 0.0, "valores": None}
+_local = threading.local()
 
 
 def url():
@@ -127,6 +134,7 @@ def resetar():
     with _trava:
         _ativo.clear()
         _esquema_ok.clear()
+        _metas.update(geracao=_metas["geracao"] + 1, valores=None)
         if _pool is not None:
             try:
                 _pool.close()
@@ -170,12 +178,17 @@ def transacao(somente_leitura=False):
                 with conn.transaction():
                     conn.execute(ESQUEMA)
                 _esquema_ok.add(_pool_url)
-            with conn.transaction():
-                with conn.cursor() as cur:
-                    if somente_leitura:
-                        # Vale só para esta transação; a conexão volta ao pool sem mudança.
-                        cur.execute("set transaction isolation level repeatable read read only")
-                    yield cur
+            _local.gravou_meta = False
+            try:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        if somente_leitura:
+                            # Vale só para esta transação; a conexão volta ao pool sem mudança.
+                            cur.execute("set transaction isolation level repeatable read read only")
+                        yield cur
+            finally:
+                if _local.gravou_meta:
+                    _invalidar_metas()  # depois do commit (ou do rollback)
     except (psycopg.OperationalError, psycopg.InterfaceError) as e:
         logger.error(f"Banco indisponível: {e}")
         raise BancoIndisponivel(f"Banco de dados indisponível no momento ({e.__class__.__name__}). "
@@ -196,7 +209,31 @@ def _meta(cur, chave, padrao=None, travar=False):
     return padrao if linha is None else linha[0]
 
 
+def _invalidar_metas():
+    with _trava:
+        _metas.update(geracao=_metas["geracao"] + 1, valores=None)
+
+
+def _metas_atuais():
+    """Todas as chaves de app_meta numa consulta só (memória por CACHE_META_SEGUNDOS)."""
+    endereco = url()
+    with _trava:
+        geracao, valores = _metas["geracao"], _metas["valores"]
+        if (valores is not None and _metas["url"] == endereco
+                and time.monotonic() - _metas["quando"] < CACHE_META_SEGUNDOS):
+            return valores
+    with transacao() as cur:
+        cur.execute("select chave, valor from app_meta")
+        valores = dict(cur.fetchall())
+    with _trava:
+        if _metas["geracao"] == geracao:  # ninguém gravou enquanto líamos
+            _metas.update(url=endereco, quando=time.monotonic(), valores=valores)
+    return valores
+
+
 def _gravar_meta(cur, chave, valor):
+    _local.gravou_meta = True
+    _invalidar_metas()
     from psycopg.types.json import Jsonb
     cur.execute("insert into app_meta (chave, valor) values (%s, %s) "
                 "on conflict (chave) do update set valor = excluded.valor", (chave, Jsonb(valor)))
@@ -234,8 +271,9 @@ def ativo():
 
 
 def ler_meta(chave, padrao=None):
-    with transacao() as cur:
-        return _meta(cur, chave, padrao)
+    """Leitura para exibição; quem precisa do valor exato lê com _meta dentro da transação."""
+    valor = _metas_atuais().get(chave)
+    return padrao if valor is None else valor
 
 
 def gravar_meta(chave, valor):
@@ -249,8 +287,9 @@ def _assinatura(cur):
 
 
 def assinatura():
-    with transacao() as cur:
-        return _assinatura(cur)
+    metas = _metas_atuais()
+    partes = [metas.get(f"rev_{t}", 0) for t in ("pedidos", "clientes", "config")]
+    return hashlib.sha256(json.dumps(partes).encode()).hexdigest()
 
 
 def ultimo_id():

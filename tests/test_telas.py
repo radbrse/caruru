@@ -19,6 +19,9 @@ def test_navegacao_e_busca_literal(tmp_path,monkeypatch):
     monkeypatch.setattr(requests.sessions.Session,'request',sem_rede)
     monkeypatch.setattr(sheets,'verificar_status_sheets',lambda:(False,'Ambiente de teste'))
     monkeypatch.setattr(sheets,'conectar_google_sheets',lambda:None)
+    import database
+    def zip_no_render():raise AssertionError('ZIP de backup montado sem clique')
+    monkeypatch.setattr(database,'exportar_backup_zip',zip_no_render)
     at=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'app.py'),default_timeout=15)
     at.secrets['password']='teste-local'
     at.session_state['password_correct']=True
@@ -31,6 +34,7 @@ def test_navegacao_e_busca_literal(tmp_path,monkeypatch):
     for page in ['novo','gerenciar','hist','rel','promo','cli','man']:
         at.radio(key='menu_tela').set_value(page).run()
         assert not at.exception, (page,[e.message for e in at.exception])
+        assert not any('sem clique' in e.value for e in at.error), page
     import views.manutencao as manutencao
     chamadas=[]
     monkeypatch.setattr(manutencao,'verificar_status_sheets',lambda:(True,'Sheets fictício'))

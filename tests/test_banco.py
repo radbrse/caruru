@@ -269,3 +269,38 @@ def test_notificador_le_do_banco_e_volta_ao_sheets(migrado, monkeypatch):
     monkeypatch.setenv('SUPABASE_DB_URL', 'postgresql://postgres:x@127.0.0.1:9/postgres')
     banco.resetar()
     assert notificador.carregar_pedidos_do_banco(alvo) is None  # cai para a cópia do Sheets
+
+
+def test_trocar_de_tela_nao_consulta_o_banco(migrado, monkeypatch):
+    """Preço e estado da cópia ficam em memória; gravações deste processo invalidam na hora."""
+    import banco, config, database, psycopg
+    from storage import estado_backup, registrar_resultado_backup
+    contagem = []
+    original = banco.transacao
+
+    def contar(*a, **k):
+        contagem.append(1)
+        return original(*a, **k)
+    monkeypatch.setattr(banco, 'transacao', contar)
+    registrar_resultado_backup(True)
+    config.carregar_config(), estado_backup()  # aquece
+    contagem.clear()
+    for _ in range(3):  # o que cada troca de tela lê
+        config.carregar_config(), estado_backup(), estado_backup()
+    assert contagem == []
+
+    ok, _ = config.atualizar_preco_base(85.0)
+    assert ok and config.carregar_config()['preco_base'] == 85.0  # vale na hora
+    assert estado_backup()[1].startswith('Dados salvos no banco. Última cópia')  # preço mudou a assinatura
+    registrar_resultado_backup(True)
+    df = database.carregar_pedidos()
+    df.loc[0, 'Pagamento'] = 'PAGO'
+    assert database.salvar_pedidos(df)
+    assert 'Última cópia' in estado_backup()[1]  # gravação invalidou a assinatura em memória
+
+    # Quem grava de fora (cópia agendada no GitHub) aparece depois do prazo.
+    with psycopg.connect(banco.url(), autocommit=True) as conn:
+        conn.execute("update app_meta set valor = '{\"preco_base\": 90.0}' where chave = 'config'")
+    assert config.carregar_config()['preco_base'] == 85.0
+    monkeypatch.setattr(banco, 'CACHE_META_SEGUNDOS', 0)
+    assert config.carregar_config()['preco_base'] == 90.0
