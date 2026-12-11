@@ -1,7 +1,6 @@
 import streamlit as st
 
 from ui import cabecalho
-import pandas as pd
 import urllib.parse
 
 from utils import limpar_telefone

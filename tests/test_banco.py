@@ -225,10 +225,12 @@ class _Ctx:
 def test_banco_fora_do_ar_avisa_sem_trocar_de_base(ambiente, monkeypatch):
     import banco, database
     monkeypatch.setattr(banco, 'ESPERA_CONEXAO', 2)
-    monkeypatch.setenv('SUPABASE_DB_URL', 'postgresql://postgres:x@127.0.0.1:9/postgres')
+    monkeypatch.setenv('SUPABASE_DB_URL', 'postgresql://postgres:segredo123@127.0.0.1:9/postgres')
     banco.resetar()
-    with pytest.raises(banco.BancoIndisponivel):
+    with pytest.raises(banco.BancoIndisponivel) as erro:
         banco.ativo()
+    # A causa real aparece (não só "PoolTimeout"), sem a senha.
+    assert '127.0.0.1' in str(erro.value) and 'segredo123' not in str(erro.value)
     assert not database.salvar_pedidos(st.session_state.pedidos)  # erro claro, nada vai para o CSV
     assert banco.status()['conectado'] is False
 
@@ -304,3 +306,54 @@ def test_trocar_de_tela_nao_consulta_o_banco(migrado, monkeypatch):
     assert config.carregar_config()['preco_base'] == 85.0
     monkeypatch.setattr(banco, 'CACHE_META_SEGUNDOS', 0)
     assert config.carregar_config()['preco_base'] == 90.0
+
+
+def test_baixar_do_sheets_nao_sobrescreve_banco_com_copia_igual(migrado, monkeypatch):
+    import database, sheets
+    from storage import copia_sheets_do_banco, registrar_resultado_backup
+    monkeypatch.setattr(sheets, 'conectar_google_sheets', lambda: object())
+    monkeypatch.setattr(sheets, 'obter_ou_criar_planilha', lambda c: pytest.fail('não deveria ler o Sheets'))
+    registrar_resultado_backup(True)
+    assert copia_sheets_do_banco()[0]
+    ok, msg = sheets.sincronizar_com_sheets('receber')
+    assert ok and 'nada foi alterado' in msg
+    df = database.carregar_pedidos()
+    df.loc[0, 'Pagamento'] = 'PAGO'
+    assert database.salvar_pedidos(df)
+    igual, data = copia_sheets_do_banco()
+    assert not igual and data  # a tela avisa: alterações depois de <data> seriam perdidas
+    registrar_resultado_backup(False, 'Sheets fora do ar')
+    assert copia_sheets_do_banco() == (False, data)  # o Sheets ainda guarda a última cópia boa
+
+
+def test_leitura_de_pedidos_e_clientes_e_uma_foto_so(migrado, monkeypatch):
+    import banco
+    modos = []
+    original = banco.transacao
+
+    def espiar(somente_leitura=False):
+        modos.append(somente_leitura)
+        return original(somente_leitura)
+    monkeypatch.setattr(banco, 'transacao', espiar)
+    banco.ler_pedidos(), banco.ler_clientes()
+    assert modos == [True, True]  # repeatable read: linhas e revisão da mesma foto
+
+
+def test_copia_no_sheets_nao_roda_duas_vezes_ao_mesmo_tempo(migrado, monkeypatch):
+    import backup_sheets, banco, sheets
+    token = banco.reservar_copia()
+    assert token and banco.reservar_copia() is None
+    falhas = []
+    monkeypatch.setattr(sheets, 'registrar_resultado_backup', lambda *a, **k: falhas.append(a))
+    monkeypatch.setattr(sheets, 'conectar_google_sheets', lambda: pytest.fail('não deveria copiar'))
+    assert sheets.sincronizar_com_sheets('enviar') == (False, sheets.COPIA_EM_ANDAMENTO)
+    assert falhas == []  # esperar a outra cópia não é falha de backup
+    monkeypatch.setenv('GCP_SERVICE_ACCOUNT', '{}')
+    banco.gravar_meta('backup_sheets', {'sucesso': False})
+    assert backup_sheets.main() == 0  # o job agendado não acusa erro: o app está copiando
+    banco.liberar_copia(token)
+    outro = banco.reservar_copia()
+    assert outro
+    banco.liberar_copia(outro)
+    assert banco.reservar_copia(segundos=-1)  # reserva vencida (quem copiava caiu) ...
+    assert banco.reservar_copia()  # ... pode ser tomada

@@ -104,6 +104,18 @@ def estado_backup(habilitado=True):
     return 'success', f"Backup confirmado em {estado['data']}."
 
 
+def copia_sheets_do_banco():
+    """Modo banco: (igual_ao_banco, data) da cópia que está no Sheets.
+
+    Se a última tentativa falhou, o Sheets ainda guarda a última cópia boa.
+    """
+    import banco
+    estado = banco.ler_meta('backup_sheets') or {}
+    if estado.get('sucesso'):
+        return estado.get('assinatura') == banco.assinatura(), estado.get('data')
+    return False, estado.get('ultima_ok')
+
+
 def _estado_backup_banco(estado, assinatura_atual, horas_tolerancia=3):
     """No modo banco os dados já estão salvos; o aviso fala só da cópia no Sheets."""
     from datetime import datetime

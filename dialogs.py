@@ -4,7 +4,7 @@ Contém funções de diálogo reutilizáveis para confirmações e interações.
 """
 
 import streamlit as st
-from config import logger, hoje_brasil
+from config import hoje_brasil
 from utils import formatar_valor_br, calcular_total, get_whatsapp_link
 from pedidos import criar_pedido
 
@@ -34,12 +34,12 @@ def confirmar_data_pedido():
 
     # Mensagem destacada baseada na data
     if dt_temp == hoje_brasil():
-        st.success(f"### 📅 Data selecionada: **HOJE**")
+        st.success("### 📅 Data selecionada: **HOJE**")
         st.markdown(f"**{data_formatada}**")
     else:
         dias_diferenca = (dt_temp - hoje_brasil()).days
         if dias_diferenca == 1:
-            st.warning(f"### 📅 Data selecionada: **AMANHÃ**")
+            st.warning("### 📅 Data selecionada: **AMANHÃ**")
         else:
             st.warning(f"### 📅 Data selecionada: **DAQUI A {dias_diferenca} DIAS**")
         st.markdown(f"**{data_formatada}**")

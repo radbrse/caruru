@@ -16,7 +16,7 @@ from config import (
     MAX_BACKUP_FILES, OPCOES_STATUS, OPCOES_PAGAMENTO,
     COLUNAS_PEDIDOS, COLUNAS_PEDIDOS_OBRIGATORIAS, COLUNAS_PEDIDOS_OPCIONAIS_DEFAULTS
 )
-from utils import validar_hora, limpar_telefone
+from utils import validar_hora
 from storage import transacional, transacao_dados, com_revisao, conferir_revisao
 import banco
 
@@ -175,7 +175,7 @@ def restaurar_backup(arquivo_backup, arquivo_destino):
             shutil.copy(arquivo_backup, arquivo_destino)
             logger.info(f"Backup restaurado: {arquivo_backup} -> {arquivo_destino}")
 
-        return True, f"✅ Backup restaurado com sucesso!"
+        return True, "✅ Backup restaurado com sucesso!"
 
     except Exception as e:
         logger.error(f"Erro ao restaurar backup: {e}", exc_info=True)
@@ -305,7 +305,7 @@ def importar_csv_externo(arquivo_upload, destino):
 
         registrar_alteracao(
             "IMPORTAR", 0, destino,
-            f"Importação externa",
+            "Importação externa",
             f"{len(df_novo)} registros"
         )
 
@@ -321,7 +321,6 @@ def importar_csv_externo(arquivo_upload, destino):
 @transacional
 def carregar_clientes():
     """Carrega clientes e a revisão do disco, sob a trava compartilhada."""
-    import streamlit as st
     colunas = ["Nome", "Contato", "Observacoes"]
 
     if banco.ativo():
@@ -361,7 +360,6 @@ def carregar_clientes():
 @transacional
 def carregar_pedidos():
     """Carrega pedidos e a revisão do disco, sob a trava compartilhada."""
-    import streamlit as st
     colunas_padrao = list(COLUNAS_PEDIDOS)
 
     if banco.ativo():
@@ -387,6 +385,14 @@ def carregar_pedidos():
         logger.error(f"Erro ao carregar pedidos: {e}", exc_info=True)
         # O motivo (ex.: "Linha 2: data ausente") vai na mensagem: é o que a tela mostra.
         raise RuntimeError(f"Falha ao ler pedidos ({e}); gravação interrompida para preservar os dados.") from e
+
+
+def revisao_atual(tabela):
+    """Revisão atual da base ('pedidos' ou 'clientes') sem ler a tabela inteira."""
+    if banco.ativo():
+        return banco.revisoes()[tabela]
+    from storage import revisao
+    return revisao(ARQUIVO_PEDIDOS if tabela == 'pedidos' else ARQUIVO_CLIENTES)
 
 
 def _normalizar_pedidos(df):

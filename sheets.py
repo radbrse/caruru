@@ -249,8 +249,33 @@ def salvar_config_negocio(client, config):
         raise RuntimeError('Preço não confirmado após gravação no Sheets')
 
 
-@transacional
+COPIA_EM_ANDAMENTO = 'Outra cópia para o Sheets está em andamento. Tente de novo em 1 minuto.'
+
+
 def sincronizar_com_sheets(modo='enviar'):
+    """No modo banco, o envio reserva a cópia: o botão do app e a cópia agendada
+    (GitHub) gravariam no mesmo slot do Sheets e invalidariam a cópia um do outro."""
+    reserva = None
+    if modo == 'enviar':
+        try:
+            if banco.ativo():
+                reserva = banco.reservar_copia()
+                if reserva is None:
+                    return False, COPIA_EM_ANDAMENTO
+        except banco.BancoIndisponivel as e:
+            return False, str(e)
+    try:
+        return _sincronizar_com_sheets(modo)
+    finally:
+        if reserva:
+            try:
+                banco.liberar_copia(reserva)
+            except Exception as e:  # vence sozinha em COPIA_MAX_SEGUNDOS
+                logger.warning(f'Reserva da cópia não liberada: {e}')
+
+
+@transacional
+def _sincronizar_com_sheets(modo):
     from database import carregar_pedidos, carregar_clientes, restaurar_conjunto, carregar_instantaneo
     try:
         client = conectar_google_sheets()
@@ -297,6 +322,10 @@ def sincronizar_com_sheets(modo='enviar'):
                     logger.warning(f'Backup confirmado, mas log auxiliar indisponível: {e}')
             return True, 'Pedidos, clientes e preço base confirmados no Sheets.'
         if modo in ('receber', 'recuperar'):
+            if banco.ativo():
+                from storage import copia_sheets_do_banco
+                if copia_sheets_do_banco()[0]:
+                    return True, 'A cópia no Sheets já é igual ao banco; nada foi alterado.'
             planilha = obter_ou_criar_planilha(client)
             meta = copias.indice(planilha)
             if meta:

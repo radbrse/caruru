@@ -3,9 +3,8 @@ import streamlit as st
 from ui import cabecalho, zebra, paginar, mostrar_mais
 import pandas as pd
 
-from config import logger
-from utils import limpar_telefone, formatar_telefone, formatar_valor_br, validar_telefone, safe_html
-from database import salvar_clientes, carregar_clientes, salvar_pedidos, carregar_pedidos, registrar_alteracao
+from utils import limpar_telefone, formatar_telefone, validar_telefone, safe_html
+from database import salvar_clientes, carregar_clientes, carregar_pedidos, registrar_alteracao
 from pedidos import sincronizar_dados_cliente, sincronizar_contatos_pedidos
 from pdf import gerar_lista_clientes_pdf
 from sheets import sincronizar_automaticamente

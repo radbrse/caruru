@@ -2,12 +2,10 @@ import streamlit as st
 
 from ui import cabecalho
 import pandas as pd
-from datetime import date, time, timedelta
+from datetime import time
 
-from config import logger, hoje_brasil, agora_brasil, OPCOES_STATUS, OPCOES_PAGAMENTO, obter_preco_base
-from utils import formatar_valor_br, calcular_total
-from pedidos import criar_pedido
-from database import carregar_pedidos, carregar_clientes
+from config import logger, hoje_brasil, OPCOES_STATUS, obter_preco_base
+from utils import calcular_total
 
 
 def render():

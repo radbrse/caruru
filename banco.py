@@ -10,6 +10,7 @@ Conexão: ``SUPABASE_DB_URL`` (ambiente, usado no GitHub Actions) ou
 Este módulo não importa nada do app (evita ciclos): recebe e devolve linhas
 com os nomes de coluna do CSV.
 """
+import copy
 import hashlib
 import json
 import logging
@@ -143,6 +144,52 @@ def resetar():
         _pool, _pool_url = None, None
 
 
+def _opcoes_conexao(endereco):
+    local = any(h in endereco for h in ("@127.0.0.1", "@localhost", "host=127.0.0.1", "host=localhost"))
+    kwargs = {"prepare_threshold": None, "connect_timeout": 10}
+    if not local and "sslmode" not in endereco:
+        kwargs["sslmode"] = "require"
+    return kwargs
+
+
+_DICAS = (
+    ("password authentication failed", "senha recusada: confira a senha no endereço"),
+    ("tenant or user not found", "usuário/projeto não encontrado: confira 'postgres.<id-do-projeto>' no endereço"),
+    ("tenant/user", "usuário/projeto não encontrado: confira 'postgres.<id-do-projeto>' no endereço"),
+    ("could not translate host name", "servidor não encontrado: confira o endereço do pooler"),
+    ("name or service not known", "servidor não encontrado: confira o endereço do pooler"),
+    ("nodename nor servname", "servidor não encontrado: confira o endereço do pooler"),
+    ("invalid connection option", "endereço mal formado"),
+    ("invalid dsn", "endereço mal formado"),
+    ("missing \"=\"", "endereço mal formado"),
+    ("timeout expired", "o servidor não respondeu (projeto pausado no Supabase?)"),
+)
+
+
+def _sem_senha(texto, endereco):
+    try:
+        from psycopg.conninfo import conninfo_to_dict
+        senha = conninfo_to_dict(endereco).get("password")
+    except Exception:
+        senha = None
+    if senha:
+        texto = texto.replace(str(senha), "***")
+    return texto
+
+
+def _motivo_conexao(endereco):
+    """Por que o pool não conectou? (o PoolTimeout esconde a causa). Nunca mostra a senha."""
+    import psycopg
+    try:
+        psycopg.connect(endereco, **{**_opcoes_conexao(endereco), "connect_timeout": 5}).close()
+        return None
+    except Exception as e:
+        texto = " ".join(str(e).split()) or e.__class__.__name__
+    texto = _sem_senha(texto, endereco)
+    dica = next((d for chave, d in _DICAS if chave in texto.lower()), None)
+    return (f"{dica} — {texto}" if dica else texto)[:300]
+
+
 def _obter_pool():
     global _pool, _pool_url
     endereco = url()
@@ -157,10 +204,7 @@ def _obter_pool():
             except Exception:
                 pass
         from psycopg_pool import ConnectionPool
-        local = any(h in endereco for h in ("@127.0.0.1", "@localhost", "host=127.0.0.1", "host=localhost"))
-        kwargs = {"prepare_threshold": None, "connect_timeout": 10}
-        if not local and "sslmode" not in endereco:
-            kwargs["sslmode"] = "require"
+        kwargs = _opcoes_conexao(endereco)
         _pool = ConnectionPool(endereco, min_size=0, max_size=4, kwargs=kwargs, timeout=ESPERA_CONEXAO,
                                check=ConnectionPool.check_connection, open=True, name="caruru")
         _pool_url = endereco
@@ -190,14 +234,17 @@ def transacao(somente_leitura=False):
                 if _local.gravou_meta:
                     _invalidar_metas()  # depois do commit (ou do rollback)
     except (psycopg.OperationalError, psycopg.InterfaceError) as e:
-        logger.error(f"Banco indisponível: {e}")
+        from psycopg_pool import PoolTimeout
+        if isinstance(e, PoolTimeout):  # subclasse de OperationalError: a causa real fica no pool
+            motivo = _motivo_conexao(url())
+            logger.error(f"Banco indisponível (sem conexão): {motivo}")
+            raise BancoIndisponivel("Banco de dados indisponível no momento"
+                                    + (f" ({motivo})." if motivo else " (o banco não respondeu a tempo).")
+                                    + " Tente novamente em instantes.") from e
+        texto = _sem_senha(" ".join(str(e).split()), url())
+        logger.error(f"Banco indisponível: {texto}")
         raise BancoIndisponivel(f"Banco de dados indisponível no momento ({e.__class__.__name__}). "
                                 "Tente novamente em instantes.") from e
-    except Exception as e:
-        from psycopg_pool import PoolTimeout
-        if isinstance(e, PoolTimeout):
-            raise BancoIndisponivel("Banco de dados não respondeu a tempo. Tente novamente.") from e
-        raise
 
 
 # ---------------------------------------------------------------------------
@@ -273,7 +320,8 @@ def ativo():
 def ler_meta(chave, padrao=None):
     """Leitura para exibição; quem precisa do valor exato lê com _meta dentro da transação."""
     valor = _metas_atuais().get(chave)
-    return padrao if valor is None else valor
+    # Cópia: o valor em memória é compartilhado por todas as sessões.
+    return padrao if valor is None else copy.deepcopy(valor)
 
 
 def gravar_meta(chave, valor):
@@ -290,6 +338,12 @@ def assinatura():
     metas = _metas_atuais()
     partes = [metas.get(f"rev_{t}", 0) for t in ("pedidos", "clientes", "config")]
     return hashlib.sha256(json.dumps(partes).encode()).hexdigest()
+
+
+def revisoes():
+    """Revisão atual de pedidos e clientes (da memória): saber se a tela está desatualizada."""
+    metas = _metas_atuais()
+    return {t: _rotulo(metas.get(f"rev_{t}", 0)) for t in ("pedidos", "clientes")}
 
 
 def ultimo_id():
@@ -394,13 +448,17 @@ def _ler_clientes(cur):
 
 
 def ler_pedidos():
-    """(lista de dicts com nomes do CSV, revisão)."""
-    with transacao() as cur:
+    """(lista de dicts com nomes do CSV, revisão), da mesma foto do banco.
+
+    Em "read committed" cada comando vê o último commit: linhas antigas poderiam
+    sair com a revisão nova e a próxima gravação apagaria a alteração alheia.
+    """
+    with transacao(somente_leitura=True) as cur:
         return _ler_pedidos(cur), _rotulo(_meta(cur, "rev_pedidos", 0))
 
 
 def ler_clientes():
-    with transacao() as cur:
+    with transacao(somente_leitura=True) as cur:
         return _ler_clientes(cur), _rotulo(_meta(cur, "rev_clientes", 0))
 
 
@@ -435,6 +493,35 @@ def restaurar_conjunto(pedidos, clientes, config):
         _travar_revisao(cur, "config")
         _gravar_meta(cur, "config", config)
         _gravar_meta(cur, "rev_config", int(_meta(cur, "rev_config", 0)) + 1)
+
+
+# ---------------------------------------------------------------------------
+# Reserva da cópia no Sheets (app e GitHub Actions não copiam ao mesmo tempo)
+# ---------------------------------------------------------------------------
+COPIA_MAX_SEGUNDOS = 600  # reserva vence sozinha se quem copiava caiu
+
+
+def reservar_copia(segundos=COPIA_MAX_SEGUNDOS):
+    """Token se a reserva foi obtida; None se outra cópia está em andamento.
+
+    Fica numa linha de app_meta (vale entre máquinas e com o pooler em modo
+    transação, onde travas de sessão do Postgres não são confiáveis).
+    """
+    import uuid
+    token = uuid.uuid4().hex
+    with transacao() as cur:
+        cur.execute(
+            "insert into app_meta (chave, valor) values ('copia_sheets', "
+            "jsonb_build_object('dono', %s::text, 'ate', extract(epoch from now()) + %s)) "
+            "on conflict (chave) do update set valor = excluded.valor "
+            "where (app_meta.valor->>'ate')::double precision < extract(epoch from now()) "
+            "returning chave", (token, segundos))
+        return token if cur.fetchone() else None
+
+
+def liberar_copia(token):
+    with transacao() as cur:
+        cur.execute("delete from app_meta where chave = 'copia_sheets' and valor->>'dono' = %s", (token,))
 
 
 # ---------------------------------------------------------------------------

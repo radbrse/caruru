@@ -37,8 +37,7 @@ from config import (
 from database import carregar_pedidos, carregar_clientes
 from sheets import (
     conectar_google_sheets, obter_ou_criar_planilha,
-    verificar_status_sheets, sincronizar_automaticamente,
-    sincronizar_com_sheets
+    verificar_status_sheets, sincronizar_com_sheets
 )
 
 # Recupera configuração permanente antes de permitir novos pedidos.
@@ -96,13 +95,28 @@ from storage import transacao_dados
 from integridade import precisa_recuperar
 from config import ARQUIVO_PEDIDOS, ARQUIVO_CLIENTES
 import banco
+
+
+def _atualizar_se_mudou():
+    """Outra sessão (outro aparelho) gravou: recarrega só a tabela que mudou.
+    No banco a revisão vem da memória; custa uma consulta só depois de uma gravação."""
+    from database import revisao_atual
+    if st.session_state.pedidos.attrs.get('revisao_arquivo') != revisao_atual('pedidos'):
+        st.session_state.pedidos = carregar_pedidos()
+    if st.session_state.clientes.attrs.get('revisao_arquivo') != revisao_atual('clientes'):
+        st.session_state.clientes = carregar_clientes()
+
+
 with transacao_dados():
     try:
         if banco.ativo():
-            # Banco é a fonte da verdade e não hiberna: basta ler uma vez por sessão.
+            # Banco é a fonte da verdade e não hiberna: lê tudo uma vez por sessão e,
+            # depois, só o que outra sessão alterou.
             if 'pedidos' not in st.session_state or 'clientes' not in st.session_state:
                 st.session_state.pedidos = carregar_pedidos()
                 st.session_state.clientes = carregar_clientes()
+            else:
+                _atualizar_se_mudou()
         elif 'pedidos' not in st.session_state or 'clientes' not in st.session_state or not (
                 os.path.isfile(ARQUIVO_PEDIDOS) and os.path.isfile(ARQUIVO_CLIENTES)):
             locais = carregar_pedidos(), carregar_clientes()
@@ -114,6 +128,8 @@ with transacao_dados():
                     raise ValueError(msg)
             else:
                 st.session_state.pedidos, st.session_state.clientes = locais
+        else:
+            _atualizar_se_mudou()
     except banco.BancoIndisponivel as erro:
         st.error(f'{erro} Os pedidos estão guardados no banco; nada foi perdido.')
         if st.button('Tentar novamente'):
