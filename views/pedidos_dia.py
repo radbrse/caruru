@@ -27,7 +27,7 @@ _ORDENS = ["Hora (mais cedo)", "Hora (mais tarde)", "Valor (maior)", "Valor (men
            "Cliente (A-Z)", "Cliente (Z-A)", "Status", "Número (maior)", "Número (menor)"]
 
 # Proporções das colunas da lista: número, cliente, horário, valor, status, ações.
-_COLUNAS = [0.5, 2.3, 0.65, 1.2, 1.4, 1.95]
+_COLUNAS = [0.62, 2.3, 0.65, 1.2, 1.4, 1.95]
 
 
 def _tem_saldo(pedido):
