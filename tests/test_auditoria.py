@@ -430,3 +430,24 @@ def test_confirmacao_do_pedido_usa_a_mesma_conta_de_saldo():
     assert resumo_confirmacao(210, 'NÃO PAGO', 100) == (100, 110)
     assert resumo_confirmacao(210, 'PAGO', 0) == (210, 0)
     assert resumo_confirmacao(210, 'NÃO PAGO', 0) is None
+
+
+def test_registro_publico_do_github_nao_mostra_dados_de_clientes(ambiente,monkeypatch,capsys):
+    """O repositório é público: o log do notificador não pode ter nomes, quantidades nem valores."""
+    import notificador
+    monkeypatch.setenv('GITHUB_EVENT_NAME','workflow_dispatch')
+    monkeypatch.delenv('AGENDADO',raising=False)
+    cliente = dict(ambiente[1], Cliente='Maria Sigilosa', Valor=987.65)
+    _, marcacoes, enviados = _notificador_falso(monkeypatch, ambiente)
+    monkeypatch.setattr(notificador,'carregar_pedidos_amanha',lambda *a:[cliente])
+    resultado, enviado = notificador.main()
+    saida = capsys.readouterr().out
+    assert enviado and 'Maria Sigilosa' in enviados[0][2]                 # a mensagem vai ao Telegram
+    assert 'Maria Sigilosa' not in saida and '987' not in saida and '1 pedido(s)' in saida
+
+    def falha(*a): raise ValueError("invalid literal for int(): 'Maria Sigilosa'")
+    monkeypatch.setattr(notificador,'main',falha)
+    with pytest.raises(SystemExit):
+        notificador.executar()
+    saida = capsys.readouterr().out
+    assert 'ValueError' in saida and 'Maria Sigilosa' not in saida

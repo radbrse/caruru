@@ -310,9 +310,9 @@ def main() -> tuple[str, bool]:
         return _fim(f"📭 Nenhum pedido para {amanha.isoformat()} — sem envio (tentará novamente na próxima hora).")
 
     mensagem = formatar_mensagem(pedidos, amanha, rotulo_data="Pedidos para amanhã")
-    print("\n--- Mensagem a enviar ---")
-    print(mensagem)
-    print("-------------------------\n")
+    # O repositório é público e os registros do GitHub Actions também: nunca
+    # imprimir a mensagem (nomes, quantidades, valores). Só contagens.
+    print(f"📝 Mensagem montada: {len(pedidos)} pedido(s), {len(mensagem)} caracteres.")
 
     print("📤 Enviando para Telegram...")
     resultado = enviar_telegram(token, chat_id, mensagem)
@@ -328,7 +328,8 @@ def main() -> tuple[str, bool]:
     return f"📨 {len(pedidos)} pedido(s) de {amanha.strftime('%d/%m')} enviados ao Telegram.", True
 
 
-if __name__ == "__main__":
+def executar():
+    """Ponto de entrada do workflow: roda main() e registra o resultado."""
     try:
         resultado, enviado = main()
         registrar_execucao(True, resultado, enviado)
@@ -337,9 +338,15 @@ if __name__ == "__main__":
             registrar_execucao(False, "Configuração incompleta (secrets). Veja o log do GitHub Actions.")
         raise
     except Exception as e:
-        gh_error(f"Erro inesperado: {type(e).__name__}: {e}")
-        registrar_execucao(False, f"Erro: {type(e).__name__}")
+        # Sem o texto da exceção nem o traceback completo: podem conter dados de
+        # pedidos, e o registro do GitHub Actions é público. Tipo e local bastam.
         import traceback
-        traceback.print_exc()
+        onde = traceback.extract_tb(e.__traceback__)[-1] if e.__traceback__ else None
+        local = f" em {os.path.basename(onde.filename)}:{onde.lineno} ({onde.name})" if onde else ""
+        gh_error(f"Erro inesperado: {type(e).__name__}{local}")
+        registrar_execucao(False, f"Erro: {type(e).__name__}{local}")
         sys.exit(1)
 
+
+if __name__ == "__main__":
+    executar()
