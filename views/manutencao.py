@@ -560,10 +560,17 @@ def render():
             with tab_horario:
                 st.markdown("### Horário do aviso automático")
                 st.info(
-                    "Define em que horário (Brasília) o GitHub Actions envia o resumo diário.\n\n"
-                    "O sistema verifica a cada hora entre **04:00 e 12:00 (Brasília)** e só envia "
-                    "quando o horário bate com o configurado aqui."
+                    "Define a partir de que horário (Brasília) sai o resumo dos pedidos do dia seguinte.\n\n"
+                    "O sistema verifica a cada hora entre **04:00 e 12:00 (Brasília)** e envia uma vez por dia, "
+                    "na primeira verificação depois do horário escolhido em que houver pedidos para amanhã."
                 )
+                from storage import estado_notificador
+                _estado_tg = estado_notificador()
+                if _estado_tg:
+                    getattr(st, _estado_tg[0])(_estado_tg[1])
+                    if _estado_tg[0] != 'success':
+                        st.caption("O disparo de hora em hora vem do agendador do Supabase "
+                                   "(passo a passo em docs/AGENDADOR.md no GitHub).")
 
                 status_ok_sheets, _ = verificar_status_sheets()
                 if not status_ok_sheets:

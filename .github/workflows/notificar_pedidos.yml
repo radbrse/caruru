@@ -4,8 +4,23 @@ on:
   schedule:
     # Roda a cada hora das 04h às 12h (horário de Brasília / UTC-3)
     # UTC equivalente: 07h-15h — cobre qualquer horário configurável pelo usuário
+    # Reserva: o cron do GitHub é "quando der" e pula a maioria dos horários.
+    # O disparo confiável vem do agendador do Supabase (docs/AGENDADOR.md).
     - cron: "0 7-15 * * *"
-  workflow_dispatch: # Permite disparar manualmente (ignora verificação de horário)
+  workflow_dispatch:
+    # Manual (botão "Run workflow"): envia na hora, ignorando horário.
+    # O agendador do Supabase manda agendado=true e segue as regras do cron.
+    inputs:
+      agendado:
+        description: "Disparo do agendador (segue horário e 'já enviei hoje')"
+        type: boolean
+        default: false
+
+# Uma execução por vez: se o GitHub e o Supabase dispararem juntos, a segunda
+# já encontra "notificação de hoje enviada" e não manda duplicado.
+concurrency:
+  group: notificar-pedidos
+  cancel-in-progress: false
 
 jobs:
   notificar:
@@ -33,4 +48,5 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           # Opcional: com ele, os pedidos vêm do banco (a cópia no Sheets pode estar 1 h atrasada).
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          AGENDADO: ${{ inputs.agendado }}
         run: python notificador.py

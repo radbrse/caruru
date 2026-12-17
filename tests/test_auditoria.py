@@ -360,3 +360,65 @@ def test_notificador_nao_marca_dia_em_envio_parcial(ambiente,monkeypatch):
     monkeypatch.setattr(notificador,'enviar_telegram',falha)
     with pytest.raises(EnvioTelegramParcial):notificador.main()
     assert marcacoes==[]
+
+
+def _notificador_falso(monkeypatch, ambiente, hora_config=0, ultima=''):
+    import notificador
+    monkeypatch.setattr(notificador,'validar_secrets',lambda:('FAKE','FAKE','FAKE'))
+    monkeypatch.setattr(notificador,'conectar_sheets',lambda c:object())
+    monkeypatch.setattr(notificador,'obter_hora_notificacao',lambda c:hora_config)
+    monkeypatch.setattr(notificador,'obter_ultima_data_envio',lambda c:ultima)
+    monkeypatch.setattr(notificador,'carregar_pedidos_amanha',lambda *a:[ambiente[1]])
+    monkeypatch.setattr(notificador,'carregar_pedidos_do_banco',lambda *a:None)
+    marcacoes, enviados = [], []
+    monkeypatch.setattr(notificador,'salvar_ultima_data_envio',lambda *a:marcacoes.append(a))
+    monkeypatch.setattr(notificador,'enviar_telegram',lambda *a:enviados.append(a) or {'result':{'message_id':1}})
+    return notificador, marcacoes, enviados
+
+
+def test_disparo_do_agendador_segue_as_regras_do_cron(ambiente,monkeypatch):
+    """Supabase chama workflow_dispatch com agendado=true: respeita 'já enviei hoje'."""
+    from config import hoje_brasil
+    monkeypatch.setenv('GITHUB_EVENT_NAME','workflow_dispatch')
+    monkeypatch.setenv('AGENDADO','true')
+    notificador, marcacoes, enviados = _notificador_falso(monkeypatch, ambiente, ultima=hoje_brasil().isoformat())
+    assert not notificador.disparo_manual()
+    resultado, enviado = notificador.main()
+    assert 'já foi enviada' in resultado and not enviado and enviados == []
+
+    notificador, marcacoes, enviados = _notificador_falso(monkeypatch, ambiente, hora_config=24)
+    resultado, enviado = notificador.main()
+    assert 'Ainda não chegou' in resultado and enviados == []
+
+    notificador, marcacoes, enviados = _notificador_falso(monkeypatch, ambiente)
+    resultado, enviado = notificador.main()
+    assert enviado and len(enviados) == 1 and len(marcacoes) == 1   # marca o dia
+
+
+def test_botao_manual_do_github_continua_enviando_na_hora(ambiente,monkeypatch):
+    from config import hoje_brasil
+    monkeypatch.setenv('GITHUB_EVENT_NAME','workflow_dispatch')
+    monkeypatch.delenv('AGENDADO',raising=False)
+    notificador, marcacoes, enviados = _notificador_falso(monkeypatch, ambiente, hora_config=24,
+                                                         ultima=hoje_brasil().isoformat())
+    assert notificador.disparo_manual()
+    resultado, enviado = notificador.main()
+    assert enviado and len(enviados) == 1 and marcacoes == []      # manual não bloqueia o automático
+    monkeypatch.setenv('AGENDADO','false')
+    assert notificador.disparo_manual()
+
+
+def test_aviso_do_telegram_no_app():
+    from datetime import timedelta
+    from config import agora_brasil
+    from storage import _estado_notificador
+    fmt = '%d/%m/%Y %H:%M:%S'
+    recente = (agora_brasil() - timedelta(hours=2)).strftime(fmt)
+    antigo = (agora_brasil() - timedelta(hours=30)).strftime(fmt)
+    assert _estado_notificador(None)[0] == 'warning'
+    nivel, msg = _estado_notificador({'data': recente, 'agendada': recente, 'sucesso': True, 'ultimo_envio': recente})
+    assert nivel == 'success' and 'Último envio' in msg
+    nivel, msg = _estado_notificador({'data': recente, 'agendada': antigo, 'sucesso': True})
+    assert nivel == 'warning' and antigo in msg            # só execuções manuais recentes: agendamento parado
+    nivel, msg = _estado_notificador({'data': recente, 'agendada': recente, 'sucesso': False, 'resultado': 'Erro: X'})
+    assert nivel == 'error' and 'Erro: X' in msg

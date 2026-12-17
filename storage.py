@@ -104,6 +104,39 @@ def estado_backup(habilitado=True):
     return 'success', f"Backup confirmado em {estado['data']}."
 
 
+def estado_notificador():
+    """Modo banco: (nível, mensagem) do aviso automático no Telegram; None no modo arquivo.
+
+    Lê app_meta.notificador, gravado pelo notificador a cada execução (memória do
+    banco, sem consulta extra). Serve para perceber quando o agendamento parou.
+    """
+    import banco
+    if not banco.ativo():
+        return None
+    return _estado_notificador(banco.ler_meta('notificador'))
+
+
+def _estado_notificador(estado, horas_tolerancia=26):
+    from datetime import datetime
+    from config import agora_brasil, FUSO_BRASIL
+    if not estado:
+        return 'warning', 'Aviso do Telegram: nenhuma execução automática registrada ainda.'
+    if not estado.get('sucesso'):
+        return 'error', f"Aviso do Telegram falhou em {estado.get('data', '?')}: {estado.get('resultado', '')}"
+    agendada = estado.get('agendada')
+    try:
+        momento = datetime.strptime(agendada, '%d/%m/%Y %H:%M:%S').replace(tzinfo=FUSO_BRASIL)
+        parado = (agora_brasil() - momento).total_seconds() > horas_tolerancia * 3600
+    except (TypeError, ValueError):
+        parado = True
+    if parado:
+        return 'warning', (f"Aviso do Telegram sem rodar sozinho desde {agendada}." if agendada
+                           else 'Aviso do Telegram: nenhuma execução automática registrada ainda.')
+    envio = estado.get('ultimo_envio')
+    return 'success', (f"Aviso do Telegram verificado em {agendada}."
+                       + (f" Último envio: {envio}." if envio else ''))
+
+
 def copia_sheets_do_banco():
     """Modo banco: (igual_ao_banco, data) da cópia que está no Sheets.
 
