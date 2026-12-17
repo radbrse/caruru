@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, date
 from zoneinfo import ZoneInfo
 
 from telegram_format import formatar_mensagem
+from telegram_envio import EnvioTelegramParcial
 
 FUSO_BRASIL = ZoneInfo("America/Sao_Paulo")
 NOME_PLANILHA = "Cantinho do Caruru - Dados"
@@ -123,7 +124,11 @@ def obter_hora_notificacao(client: gspread.Client) -> int:
 
 
 def obter_ultima_data_envio(client: gspread.Client) -> str:
-    """Lê last_notification_date (ISO) da aba Config. Retorna '' se nunca enviou."""
+    """Lê last_notification_date (ISO) da aba Config.
+
+    '' se nunca enviou; None se não deu para ler (aí o envio automático é
+    suspenso: sem saber se já foi enviado hoje, enviar poderia duplicar).
+    """
     ABA_CONFIG = "Config"
     try:
         spreadsheet = client.open(NOME_PLANILHA)
@@ -136,8 +141,8 @@ def obter_ultima_data_envio(client: gspread.Client) -> str:
                 return str(row.get("Valor", "")).strip()
         return ""
     except Exception as e:
-        print(f"⚠️ Erro ao ler última data de envio: {e}")
-        return ""
+        print(f"⚠️ Erro ao ler última data de envio ({type(e).__name__}).")
+        return None
 
 
 def salvar_ultima_data_envio(client: gspread.Client, data_iso: str) -> None:
@@ -157,7 +162,7 @@ def salvar_ultima_data_envio(client: gspread.Client, data_iso: str) -> None:
                 return
         ws.append_row(["last_notification_date", data_iso])
     except Exception as e:
-        print(f"⚠️ Erro ao salvar última data de envio: {e}")
+        print(f"⚠️ Erro ao salvar última data de envio ({type(e).__name__}).")
 
 
 def carregar_pedidos_amanha(client: gspread.Client, data_alvo: date) -> list[dict]:
@@ -215,6 +220,11 @@ def carregar_pedidos_do_banco(data_alvo: date):
     return pedidos
 
 
+_MSG_INCERTO = ("O envio de hoje começou em {desde} e o Telegram não confirmou. Para não mandar duas vezes, "
+                "o aviso automático de hoje não será repetido. Confira o Telegram; se não chegou, envie "
+                "pelo app (Manutenção → Telegram → Enviar aviso).")
+
+
 def enviar_telegram(token: str, chat_id: str, mensagem: str) -> dict:
     from telegram_envio import enviar_mensagem
     return enviar_mensagem(token, chat_id, mensagem)
@@ -258,6 +268,26 @@ def registrar_execucao(sucesso: bool, resultado: str, enviado: bool = False):
         gh_notice(f"Execução não registrada no banco ({type(e).__name__}).")
 
 
+class EnvioSuspenso(RuntimeError):
+    """Envio automático não feito por segurança. Mensagem sem dados de clientes."""
+
+
+def banco_em_uso():
+    """Módulo banco se o Supabase está configurado, migrado e respondendo; senão None."""
+    if not os.environ.get("SUPABASE_DB_URL", "").strip():
+        return None
+    try:
+        import banco
+        return banco if banco.ativo() else None
+    except Exception as e:
+        gh_notice(f"Banco indisponível ({type(e).__name__}); controle do envio pelo Sheets.")
+        return None
+
+
+def _agora_txt() -> str:
+    return datetime.now(FUSO_BRASIL).strftime("%d/%m/%Y %H:%M:%S")
+
+
 def _fim(msg: str) -> tuple[str, bool]:
     gh_notice(msg)
     print(msg)
@@ -283,15 +313,26 @@ def main() -> tuple[str, bool]:
             print("🕒 Disparo do agendador (Supabase) — segue horário e idempotência.")
         hora_config = obter_hora_notificacao(client)
         hora_atual = datetime.now(FUSO_BRASIL).hour
-        ultima_data = obter_ultima_data_envio(client)
         print(f"⏰ Horário atual: {hora_atual:02d}h Brasília | Janela: a partir das {hora_config:02d}h")
-        print(f"📅 Hoje: {hoje_iso} | Última notificação enviada: {ultima_data or '(nunca)'}")
-
         if hora_atual < hora_config:
             return _fim(f"⏭️ Ainda não chegou a janela ({hora_atual:02d}h < {hora_config:02d}h Brasília).")
 
-        if ultima_data == hoje_iso:
-            return _fim(f"✅ Notificação de hoje ({hoje_iso}) já foi enviada — pulando.")
+        # Quem decide "já enviei hoje": o banco (atômico); sem banco, a aba Config do Sheets.
+        banco = banco_em_uso()
+        if banco is not None:
+            estado = banco.estado_envio_telegram() or {}
+            if estado.get("dia") == hoje_iso and estado.get("estado") == "enviado":
+                return _fim(f"✅ Notificação de hoje ({hoje_iso}) já foi enviada — pulando.")
+            if estado.get("dia") == hoje_iso and estado.get("estado") in ("enviando", "incerto"):
+                raise EnvioSuspenso(_MSG_INCERTO.format(desde=estado.get("desde", "?")))
+        else:
+            ultima_data = obter_ultima_data_envio(client)
+            if ultima_data is None:
+                raise EnvioSuspenso("Não foi possível ler no Sheets se o aviso de hoje já foi enviado; "
+                                    "envio suspenso para não duplicar. Tenta de novo na próxima hora.")
+            print(f"📅 Hoje: {hoje_iso} | Última notificação enviada: {ultima_data or '(nunca)'}")
+            if ultima_data == hoje_iso:
+                return _fim(f"✅ Notificação de hoje ({hoje_iso}) já foi enviada — pulando.")
     else:
         print("📤 Disparado manualmente — verificação de horário/idempotência ignorada")
 
@@ -314,8 +355,28 @@ def main() -> tuple[str, bool]:
     # imprimir a mensagem (nomes, quantidades, valores). Só contagens.
     print(f"📝 Mensagem montada: {len(pedidos)} pedido(s), {len(mensagem)} caracteres.")
 
+    banco = None if manual else banco_em_uso()
+    if banco is not None:
+        situacao, estado = banco.reservar_envio_telegram(hoje_iso, _agora_txt())
+        if situacao == "enviado":
+            return _fim(f"✅ Notificação de hoje ({hoje_iso}) já foi enviada — pulando.")
+        if situacao == "incerto":
+            raise EnvioSuspenso(_MSG_INCERTO.format(desde=estado.get("desde", "?")))
+
     print("📤 Enviando para Telegram...")
-    resultado = enviar_telegram(token, chat_id, mensagem)
+    try:
+        resultado = enviar_telegram(token, chat_id, mensagem)
+    except EnvioTelegramParcial as e:
+        if banco is not None:
+            nada_chegou = not e.incerto and e.confirmadas == 0
+            banco.concluir_envio_telegram(hoje_iso, "falhou" if nada_chegou else "incerto", _agora_txt(), str(e))
+        raise
+    except Exception as e:
+        if banco is not None:
+            banco.concluir_envio_telegram(hoje_iso, "incerto", _agora_txt(), type(e).__name__)
+        raise
+    if banco is not None:
+        banco.concluir_envio_telegram(hoje_iso, "enviado", _agora_txt())
     msg_id = resultado.get("result", {}).get("message_id", "?")
     gh_notice(f"Mensagem enviada com sucesso! Message ID: {msg_id}")
     print("✅ Sucesso!")
@@ -337,6 +398,11 @@ def executar():
         if e.code not in (0, None):
             registrar_execucao(False, "Configuração incompleta (secrets). Veja o log do GitHub Actions.")
         raise
+    except (EnvioSuspenso, EnvioTelegramParcial) as e:
+        # Mensagens próprias, sem dados de clientes nem token.
+        gh_error(str(e))
+        registrar_execucao(False, str(e))
+        sys.exit(1)
     except Exception as e:
         # Sem o texto da exceção nem o traceback completo: podem conter dados de
         # pedidos, e o registro do GitHub Actions é público. Tipo e local bastam.

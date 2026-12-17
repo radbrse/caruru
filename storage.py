@@ -137,6 +137,86 @@ def _estado_notificador(estado, horas_tolerancia=26):
                        + (f" Último envio: {envio}." if envio else ''))
 
 
+_WORKFLOWS = {'notificar_pedidos.yml': ('Telegram', 26), 'backup_sheets.yml': ('Cópia no Sheets', 2)}
+AVISO_CHAVE_DIAS = (30, 15, 7)
+
+
+def estado_agendador():
+    """Modo banco: lista de (nível, mensagem) sobre o agendador do Supabase.
+
+    Lê app_meta.agendador, que o próprio Supabase grava a cada 15 min
+    (docs/agendador.sql): último disparo de cada workflow, resposta do GitHub e
+    vencimento da chave. Sem consulta extra: vem da memória de app_meta.
+    """
+    import banco
+    if not banco.ativo():
+        return [('info', 'Disponível com o banco (Supabase) ativo.')]
+    return _estado_agendador(banco.ler_meta('agendador'))
+
+
+def _quando(texto):
+    from datetime import datetime, timezone
+    try:
+        momento = datetime.fromisoformat(str(texto).replace(' UTC', '+00:00').replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    return momento if momento.tzinfo else momento.replace(tzinfo=timezone.utc)
+
+
+def _estado_agendador(resumo):
+    from config import agora_brasil, FUSO_BRASIL
+    if not resumo:
+        return [('warning', 'Agendador do Supabase sem registro. Rode a versão atual de docs/agendador.sql '
+                            'no SQL Editor do Supabase (passo 3 de docs/AGENDADOR.md).')]
+    agora = agora_brasil()
+
+    def fmt(momento):
+        return momento.astimezone(FUSO_BRASIL).strftime('%d/%m %H:%M')
+
+    saida = []
+    registrado = _quando(resumo.get('registrado_em'))
+    if registrado is None or (agora - registrado).total_seconds() > 3600:
+        saida.append(('warning', 'O agendador do Supabase parou de registrar'
+                      + (f' (último registro {fmt(registrado)}).' if registrado else '.')))
+    for workflow, (nome, horas) in _WORKFLOWS.items():
+        info = resumo.get(workflow) or {}
+        disparo = _quando(info.get('disparo'))
+        if disparo is None:
+            saida.append(('warning', f'{nome}: nenhum disparo do agendador registrado.'))
+            continue
+        if (agora - disparo).total_seconds() > horas * 3600:
+            saida.append(('warning', f'{nome}: o agendador não dispara desde {fmt(disparo)}.'))
+        elif info.get('status') not in (None, 204):
+            dica = {401: 'chave errada ou vencida', 403: 'chave sem permissão', 404: 'chave sem acesso ao repositório',
+                    422: 'workflow sem o campo agendado'}.get(info.get('status'), 'veja docs/AGENDADOR.md')
+            saida.append(('error', f"{nome}: o GitHub recusou o disparo de {fmt(_quando(info.get('resposta_em')) or disparo)} "
+                                   f"(código {info.get('status')}: {dica})."))
+        elif info.get('status') is None and info.get('erro'):
+            saida.append(('error', f'{nome}: o disparo de {fmt(disparo)} não chegou ao GitHub.'))
+        else:
+            saida.append(('success', f'{nome}: último disparo {fmt(disparo)}.'))
+    expira = _quando(resumo.get('chave_expira')) if resumo.get('chave_expira') else None
+    if expira is not None:
+        dias = (expira - agora).total_seconds() / 86400
+        data = expira.astimezone(FUSO_BRASIL).strftime('%d/%m/%Y')
+        if dias <= 0:
+            saida.append(('error', f'A chave do GitHub venceu em {data}. Crie outra e troque no Vault '
+                                   '(docs/AGENDADOR.md → Trocar a chave).'))
+        elif dias <= AVISO_CHAVE_DIAS[-1]:
+            saida.append(('error', f'A chave do GitHub vence em {data} ({int(dias) + 1} dia(s)). Troque já.'))
+        elif dias <= AVISO_CHAVE_DIAS[0]:
+            saida.append(('warning', f'A chave do GitHub vence em {data} ({int(dias) + 1} dias). '
+                                     'Crie outra e troque no Vault.'))
+        else:
+            saida.append(('success', f'Chave do GitHub válida até {data}.'))
+    return saida
+
+
+def alertas_agendador():
+    """Só os problemas, para a lateral (vazia quando está tudo certo)."""
+    return [a for a in estado_agendador() if a[0] in ('warning', 'error')]
+
+
 def copia_sheets_do_banco():
     """Modo banco: (igual_ao_banco, data) da cópia que está no Sheets.
 

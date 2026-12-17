@@ -46,19 +46,49 @@ def pedidos_removiveis(df, ids=None):
     return removiveis, len(alvo) - len(removiveis)
 
 
-def _apagar_do_historico(ids_pedidos, operacao, descricao):
-    """Apaga do banco só os pedidos removíveis entre `ids_pedidos` (None = todos)."""
+_CHAVE_LISTA = 'hist_lista_exclusao'
+
+
+def preparar_exclusao(df, ids=None):
+    """Guarda a lista exata que a confirmação vai mostrar, com cada pedido como está agora.
+
+    A sessão se atualiza a cada clique; se a lista fosse recalculada no "Sim", um
+    pedido pago em outro aparelho com a confirmação aberta entraria na exclusão.
+    """
+    ids_ok, com_saldo = pedidos_removiveis(df, ids)
+    foto = {int(i): df[df['ID_Pedido'] == i].iloc[0].copy() for i in ids_ok}
+    st.session_state[_CHAVE_LISTA] = {'ids': [int(i) for i in ids_ok], 'com_saldo': com_saldo, 'foto': foto}
+
+
+def apagar_lista(lista, operacao, descricao):
+    """Apaga só os pedidos da lista que continuam iguais ao que a confirmação mostrou.
+
+    Os excluídos vão para a lixeira (30 dias). Devolve (ok, excluídos, mudaram).
+    """
     df_atual = st.session_state.pedidos
-    ids, mantidos = pedidos_removiveis(df_atual, ids_pedidos)
-    if not ids:
-        return True, 0, mantidos
-    if not salvar_pedidos(df_atual[~df_atual['ID_Pedido'].isin(ids)]):
-        return False, 0, mantidos
+    apagar = []
+    for pid in lista['ids']:
+        linha = df_atual[df_atual['ID_Pedido'] == pid]
+        if len(linha) == 1 and linha.iloc[0].equals(lista['foto'][pid]):
+            apagar.append(pid)
+    mudaram = len(lista['ids']) - len(apagar)
+    if not apagar:
+        return True, 0, mudaram
+    sai = df_atual['ID_Pedido'].isin(apagar)
+    if not salvar_pedidos(df_atual[~sai], lixeira=df_atual[sai], motivo=descricao):
+        return False, 0, mudaram
     st.session_state.pedidos = carregar_pedidos()
-    registrar_alteracao(operacao, 0, "Historico", f"{len(ids)} pedidos", descricao)
+    registrar_alteracao(operacao, 0, "Historico", f"{len(apagar)} pedidos", descricao)
     sincronizar_automaticamente(operacao="excluir")
-    logger.info(f"🗑️ {operacao}: {len(ids)} pedidos removidos, {mantidos} com saldo mantidos")
-    return True, len(ids), mantidos
+    logger.info(f"🗑️ {operacao}: {len(apagar)} pedidos para a lixeira, {mudaram} mudaram e ficaram")
+    return True, len(apagar), mudaram
+
+
+def _aviso_resultado(n, mudaram):
+    texto = f"{n} pedido(s) na lixeira por 30 dias (Manutenção → Lixeira)."
+    if mudaram:
+        texto += f" {mudaram} mudaram desde a confirmação e foram mantidos."
+    return texto
 
 
 def _txt_hora(valor):
@@ -185,19 +215,22 @@ def render():
             if selecionados:
                 if st.button(f"Excluir {len(selecionados)} selecionado(s)", icon=":material/delete:", type="primary",
                              key="btn_del_sel_hist", use_container_width=True):
+                    preparar_exclusao(df, selecionados)
                     st.session_state['confirmar_deletar_selecionados'] = True
                     st.rerun()
         with col_s4:
             if st.button("Limpar histórico", icon=":material/delete_sweep:", type="tertiary", use_container_width=True):
+                preparar_exclusao(df)
                 st.session_state['confirmar_limpar_historico'] = True
                 st.rerun()
 
         # Confirmação de exclusão seletiva
-        if st.session_state.get('confirmar_deletar_selecionados', False) and selecionados:
-            ids_ok, com_saldo = pedidos_removiveis(df, selecionados)
+        lista = st.session_state.get(_CHAVE_LISTA)
+        if st.session_state.get('confirmar_deletar_selecionados', False) and lista:
+            ids_ok, com_saldo = lista['ids'], lista['com_saldo']
             if ids_ok:
-                st.warning(f"Excluir permanentemente {len(ids_ok)} pedido(s) entregue(s) e quitado(s)? "
-                           "Esta ação não pode ser desfeita.", icon=":material/delete:")
+                st.warning(f"Excluir {len(ids_ok)} pedido(s) entregue(s) e quitado(s)? "
+                           "Eles ficam 30 dias na lixeira (Manutenção → Lixeira).", icon=":material/delete:")
             else:
                 st.info("Nenhum dos selecionados pode ser excluído.", icon=":material/lock:")
             if com_saldo:
@@ -207,14 +240,14 @@ def render():
                 if ids_ok and st.button("Sim, excluir selecionados", key="confirmar_del_sel_hist", type="primary",
                                         use_container_width=True):
                     try:
-                        ok, n, mantidos = _apagar_do_historico(selecionados, "DELETAR_SELETIVO", "excluídos")
+                        ok, n, mudaram = apagar_lista(lista, "DELETAR_SELETIVO", "Excluídos do histórico")
                         if not ok:
                             st.error("Não foi possível excluir. Tente novamente.")
                         else:
-                            st.toast(f"{n} pedido(s) excluído(s)." + (f" {mantidos} com saldo mantido(s)." if mantidos else ""),
-                                     icon=":material/delete:")
+                            st.toast(_aviso_resultado(n, mudaram), icon=":material/delete:")
                             _limpar_sel()
                             st.session_state['confirmar_deletar_selecionados'] = False
+                            st.session_state.pop(_CHAVE_LISTA, None)
                             st.rerun()
                     except Exception as e:
                         logger.error(f"Erro na deleção seletiva: {e}", exc_info=True)
@@ -222,15 +255,16 @@ def render():
             with col_ds2:
                 if st.button("Cancelar", key="cancelar_del_sel_hist", use_container_width=True):
                     st.session_state['confirmar_deletar_selecionados'] = False
+                    st.session_state.pop(_CHAVE_LISTA, None)
                     st.rerun()
 
         # Confirmação de limpeza de histórico
-        if st.session_state.get('confirmar_limpar_historico', False):
+        if st.session_state.get('confirmar_limpar_historico', False) and lista:
             with st.container():
-                ids_ok, com_saldo = pedidos_removiveis(df)
+                ids_ok, com_saldo = lista['ids'], lista['com_saldo']
                 if ids_ok:
                     st.error(f"Limpar o histórico? {len(ids_ok)} pedido(s) entregue(s) e quitado(s), de todos os "
-                             "períodos (não só os exibidos), serão excluídos permanentemente.",
+                             "períodos (não só os exibidos), vão para a lixeira por 30 dias.",
                              icon=":material/delete_sweep:")
                 else:
                     st.info("Não há pedidos entregues e quitados para limpar.", icon=":material/lock:")
@@ -242,12 +276,13 @@ def render():
                     if ids_ok and st.button("Sim, limpar", key="confirmar_limpar_hist", type="primary",
                                             use_container_width=True):
                         try:
-                            ok, n, mantidos = _apagar_do_historico(None, "LIMPAR_HISTORICO", "entregues quitados")
+                            ok, n, mudaram = apagar_lista(lista, "LIMPAR_HISTORICO", "Limpeza do histórico")
                             st.session_state['confirmar_limpar_historico'] = False
+                            st.session_state.pop(_CHAVE_LISTA, None)
                             if not ok:
                                 st.error("Não foi possível limpar o histórico. Tente novamente.")
                             else:
-                                st.toast(f"{n} pedido(s) removido(s) do histórico.", icon=":material/delete_sweep:")
+                                st.toast(_aviso_resultado(n, mudaram), icon=":material/delete_sweep:")
                                 st.rerun()
                         except Exception as e:
                             logger.error(f"Erro ao limpar histórico: {e}", exc_info=True)
@@ -255,6 +290,7 @@ def render():
                 with col_limpar2:
                     if st.button("Cancelar", key="cancelar_limpar_hist", use_container_width=True):
                         st.session_state['confirmar_limpar_historico'] = False
+                        st.session_state.pop(_CHAVE_LISTA, None)
                         st.rerun()
 
         if df_entregues.empty:

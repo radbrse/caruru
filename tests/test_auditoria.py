@@ -370,6 +370,7 @@ def _notificador_falso(monkeypatch, ambiente, hora_config=0, ultima=''):
     monkeypatch.setattr(notificador,'obter_ultima_data_envio',lambda c:ultima)
     monkeypatch.setattr(notificador,'carregar_pedidos_amanha',lambda *a:[ambiente[1]])
     monkeypatch.setattr(notificador,'carregar_pedidos_do_banco',lambda *a:None)
+    monkeypatch.setattr(notificador,'banco_em_uso',lambda:None)   # controle pelo Sheets
     marcacoes, enviados = [], []
     monkeypatch.setattr(notificador,'salvar_ultima_data_envio',lambda *a:marcacoes.append(a))
     monkeypatch.setattr(notificador,'enviar_telegram',lambda *a:enviados.append(a) or {'result':{'message_id':1}})
@@ -451,3 +452,70 @@ def test_registro_publico_do_github_nao_mostra_dados_de_clientes(ambiente,monkey
         notificador.executar()
     saida = capsys.readouterr().out
     assert 'ValueError' in saida and 'Maria Sigilosa' not in saida
+
+
+def test_sheets_ilegivel_suspende_o_envio_em_vez_de_duplicar(ambiente,monkeypatch,capsys):
+    monkeypatch.setenv('GITHUB_EVENT_NAME','schedule')
+    notificador, marcacoes, enviados = _notificador_falso(monkeypatch, ambiente)
+    monkeypatch.setattr(notificador,'obter_ultima_data_envio',lambda c:None)   # leitura falhou
+    with pytest.raises(SystemExit):
+        notificador.executar()
+    assert enviados == [] and 'envio suspenso' in capsys.readouterr().out
+
+
+def test_telegram_distingue_recusa_de_resposta_incerta(monkeypatch):
+    import requests
+    from telegram_envio import enviar_mensagem, EnvioTelegramParcial
+    class Resp:
+        def __init__(self, codigo): self.status_code = codigo
+        def json(self): return {'ok': True}
+    monkeypatch.setattr(requests,'post',lambda *a,**k:Resp(400))
+    with pytest.raises(EnvioTelegramParcial) as erro:
+        enviar_mensagem('T','C','oi')
+    assert erro.value.confirmadas == 0 and not erro.value.incerto
+    def sem_resposta(*a,**k): raise requests.Timeout('demorou')
+    monkeypatch.setattr(requests,'post',sem_resposta)
+    with pytest.raises(EnvioTelegramParcial) as erro:
+        enviar_mensagem('T','C','oi')
+    assert erro.value.incerto
+    monkeypatch.setattr(requests,'post',lambda *a,**k:Resp(502))
+    with pytest.raises(EnvioTelegramParcial) as erro:
+        enviar_mensagem('T','C','oi')
+    assert erro.value.incerto                                            # 5xx pode ter chegado
+
+
+def test_painel_do_agendador_avisa_chave_perto_de_vencer_e_disparo_parado():
+    from datetime import timedelta, timezone
+    from config import agora_brasil
+    from storage import _estado_agendador
+    agora = agora_brasil().astimezone(timezone.utc)
+    iso = lambda d: d.isoformat()
+    def resumo(expira_em_dias, disparo_horas=0.5, status=204, registro_horas=0.1):
+        disparo = iso(agora - timedelta(hours=disparo_horas))
+        return {'registrado_em': iso(agora - timedelta(hours=registro_horas)),
+                'backup_sheets.yml': {'disparo': disparo, 'status': status},
+                'notificar_pedidos.yml': {'disparo': disparo, 'status': status},
+                'chave_expira': (agora + timedelta(days=expira_em_dias)).strftime('%Y-%m-%d %H:%M:%S UTC')}
+    assert _estado_agendador(None)[0][0] == 'warning'
+    assert {n for n, _ in _estado_agendador(resumo(90))} == {'success'}
+    assert any(n == 'warning' and 'vence em' in m for n, m in _estado_agendador(resumo(20)))
+    assert any(n == 'error' and 'Troque já' in m for n, m in _estado_agendador(resumo(5)))
+    assert any(n == 'error' and 'venceu' in m for n, m in _estado_agendador(resumo(-1)))
+    assert any(n == 'error' and 'código 401' in m for n, m in _estado_agendador(resumo(90, status=401)))
+    parado = _estado_agendador(resumo(90, disparo_horas=3))      # cópia: mais de 2 h sem disparo
+    assert any(n == 'warning' and 'Cópia no Sheets: o agendador não dispara' in m for n, m in parado)
+    assert any('parou de registrar' in m for _, m in _estado_agendador(resumo(90, registro_horas=2)))
+
+
+@pytest.mark.somente_arquivo
+def test_lixeira_no_modo_arquivo_esquece_depois_de_30_dias(ambiente):
+    import json, time
+    import database
+    df = database.carregar_pedidos()
+    sai = df['ID_Pedido'] == 1
+    assert database.salvar_pedidos(df[~sai], lixeira=df[sai], motivo='teste')
+    itens = json.loads(Path(database.ARQUIVO_LIXEIRA).read_text(encoding='utf-8'))
+    assert len(database.listar_lixeira()) == 1
+    itens[0]['quando'] = time.time() - 31 * 86400
+    Path(database.ARQUIVO_LIXEIRA).write_text(json.dumps(itens), encoding='utf-8')
+    assert database.listar_lixeira() == []

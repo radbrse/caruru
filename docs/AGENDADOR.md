@@ -39,6 +39,9 @@ Supabase → **SQL Editor** → **New query** → cole o conteúdo de
 [`docs/agendador.sql`](agendador.sql) → **Run**. O resultado final deve listar
 `caruru-copia-sheets` e `caruru-telegram` com `active = true`.
 
+Já tinha rodado uma versão anterior? Rode o arquivo de novo: ele atualiza a função,
+cria o resumo para o app (`caruru-registro`, a cada 15 minutos) e não duplica nada.
+
 ## 4. Testar na hora
 
 No SQL Editor:
@@ -62,10 +65,11 @@ select status_code, content, created from net._http_response order by created de
 
 ## Acompanhar depois
 
-- **No app:** a lateral avisa quando o Telegram fica mais de 26 h sem rodar
-  sozinho ou quando a última execução falhou. Manutenção → Telegram → Horário
-  mostra a última verificação e o último envio. A cópia no Sheets já tinha o
-  aviso de "atrasada".
+- **No app:** Manutenção → Automações mostra o aviso do Telegram, a cópia no
+  Sheets, o último disparo do agendador, a resposta do GitHub e até quando a
+  chave vale. A lateral só aparece quando há problema: Telegram parado ou com
+  falha, agendador sem disparar, GitHub recusando, ou chave vencendo em 30, 15
+  ou 7 dias.
 - **No Supabase:** últimas execuções do agendador:
 
 ```sql

@@ -1,8 +1,16 @@
 # Cantinho do Caruru — Documentação Técnica
 
-Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.8**.
+Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.9**.
 
 ---
+
+## Estabilização 21.9 (17/12/2026)
+
+- **Registros públicos:** o repositório e os logs do GitHub Actions são públicos. O notificador nunca imprime a mensagem (só contagens); erro inesperado mostra tipo e local, sem texto da exceção nem traceback. Teste com cliente fictício garante isso. O log da execução de 17/12 07h05 foi apagado pela API.
+- **Envio diário pelo banco:** `banco.reservar_envio_telegram(dia, quando)` reserva antes de falar com o Telegram (`app_meta.telegram_envio`: `enviando` → `enviado` / `falhou` / `incerto`). `EnvioTelegramParcial` traz `confirmadas` e `incerto` (sem resposta, timeout ou 5xx = incerto; 4xx = recusado). Recusado sem nada entregue → tenta na próxima hora; incerto → não repete sozinho (`EnvioSuspenso`, aviso no app). Sem banco, a aba Config do Sheets; se a leitura falhar, suspende em vez de enviar.
+- **Lixeira (30 dias):** toda exclusão de pedido passa `lixeira=` para `salvar_pedidos`; no banco vai para `pedidos_lixeira` na mesma transação, no arquivo para `lixeira_pedidos.json`. `database.restaurar_da_lixeira(chave)` devolve com o mesmo número (sai da lixeira na mesma gravação). Tela: Manutenção → Lixeira (só consulta ao abrir). A lixeira não vai para o Sheets.
+- **Exclusão em massa:** `historico.preparar_exclusao` guarda a lista e a foto de cada pedido ao abrir a confirmação; `apagar_lista` só apaga os que continuam iguais.
+- **Agendador:** `agendador.registrar()` (pg_cron a cada 15 min) grava em `app_meta.agendador` o último disparo, a resposta do GitHub e o vencimento da chave (cabeçalho `GitHub-Authentication-Token-Expiration`). `storage.estado_agendador` mostra tudo em Manutenção → Automações; a lateral mostra só problemas (disparo parado, recusa, chave vencendo em 30/15/7 dias).
 
 ## Proteções 21.8 (16/12/2026)
 

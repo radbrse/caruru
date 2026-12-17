@@ -30,25 +30,38 @@ def dividir_mensagem(texto, limite=4000):
 
 
 class EnvioTelegramParcial(RuntimeError):
-    pass
+    """Falha no envio. `confirmadas` = partes que o Telegram confirmou.
+
+    `incerto` = a última parte pode ter chegado (sem resposta, timeout, erro 5xx).
+    Se False, o Telegram recusou de forma clara (4xx) e nada daquela parte chegou.
+    A mensagem nunca contém o texto enviado nem o token.
+    """
+    def __init__(self, mensagem, confirmadas=0, incerto=True):
+        super().__init__(mensagem)
+        self.confirmadas = confirmadas
+        self.incerto = incerto
 
 
 def enviar_mensagem(token, chat_id, texto):
     partes = dividir_mensagem(texto)
     resultado = None
     for i, parte in enumerate(partes):
+        recusado = False
         try:
             resp = requests.post(f'https://api.telegram.org/bot{token}/sendMessage',
                                  json={'chat_id': chat_id, 'text': parte}, timeout=15)
             if resp.status_code != 200:
+                recusado = 400 <= resp.status_code < 500
                 raise RuntimeError(f'Telegram retornou HTTP {resp.status_code}')
             resultado = resp.json()
             if not resultado.get('ok'):
+                recusado = True
                 raise RuntimeError('Telegram não confirmou o envio')
         except Exception:
             # Não expõe URLs com token nem presume resultado de uma requisição incerta.
             raise EnvioTelegramParcial(
                 f'{i}/{len(partes)} partes confirmadas. Falha ou resposta incerta na parte {i + 1}. '
-                'Confira o Telegram antes de repetir; um novo envio pode duplicar partes já recebidas.'
+                'Confira o Telegram antes de repetir; um novo envio pode duplicar partes já recebidas.',
+                confirmadas=i, incerto=not recusado,
             ) from None
     return resultado

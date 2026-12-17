@@ -73,7 +73,15 @@ create table if not exists historico_alteracoes (
     valor_antigo text not null default '',
     valor_novo text not null default ''
 );
+create table if not exists pedidos_lixeira (
+    id bigserial primary key,
+    id_pedido integer not null,
+    dados jsonb not null,
+    motivo text not null default '',
+    excluido_em timestamptz not null default now()
+);
 alter table app_meta enable row level security;
+alter table pedidos_lixeira enable row level security;
 alter table pedidos enable row level security;
 alter table clientes enable row level security;
 alter table historico_alteracoes enable row level security;
@@ -81,7 +89,7 @@ do $$
 begin
     -- No Supabase, a API pública usa estes papéis; o app usa só o servidor.
     if exists (select 1 from pg_roles where rolname = 'anon') then
-        revoke all on app_meta, pedidos, clientes, historico_alteracoes from anon, authenticated;
+        revoke all on app_meta, pedidos, clientes, historico_alteracoes, pedidos_lixeira from anon, authenticated;
     end if;
 end $$;
 """
@@ -462,12 +470,39 @@ def ler_clientes():
         return _ler_clientes(cur), _rotulo(_meta(cur, "rev_clientes", 0))
 
 
-def gravar_pedidos(registros, revisao_esperada):
-    """Substitui a tabela; revisao_esperada=None só em importação/restauração explícita."""
+LIXEIRA_DIAS = 30
+
+
+def gravar_pedidos(registros, revisao_esperada, lixeira=None, motivo="", restaurado=None):
+    """Substitui a tabela; revisao_esperada=None só em importação/restauração explícita.
+
+    `lixeira`: pedidos que saíram (formato gravado), guardados na mesma transação.
+    `restaurado`: id da lixeira que voltou; sai da lixeira junto com a gravação.
+    """
+    from psycopg.types.json import Jsonb
     with transacao() as cur:
         nova = _conferir(cur, "pedidos", revisao_esperada)
+        if restaurado is not None:
+            cur.execute("delete from pedidos_lixeira where id = %s returning id", (int(restaurado),))
+            if not cur.fetchone():
+                raise ConflitoRevisao("Este pedido já saiu da lixeira.")
         _escrever_pedidos(cur, registros)
+        if lixeira:
+            cur.execute("delete from pedidos_lixeira where excluido_em < now() - make_interval(days => %s)",
+                        (LIXEIRA_DIAS,))
+            for r in lixeira:
+                cur.execute("insert into pedidos_lixeira (id_pedido, dados, motivo) values (%s, %s, %s)",
+                            (int(r["ID_Pedido"]), Jsonb(r), str(motivo or "")[:200]))
         return nova
+
+
+def listar_lixeira():
+    """Pedidos excluídos nos últimos LIXEIRA_DIAS dias, mais recentes primeiro."""
+    with transacao(somente_leitura=True) as cur:
+        cur.execute("select id, dados, motivo, excluido_em from pedidos_lixeira "
+                    "where excluido_em >= now() - make_interval(days => %s) order by excluido_em desc, id desc",
+                    (LIXEIRA_DIAS,))
+        return [dict(chave=str(i), dados=d, motivo=m, excluido_em=e) for i, d, m, e in cur.fetchall()]
 
 
 def gravar_clientes(registros, revisao_esperada):
@@ -522,6 +557,48 @@ def reservar_copia(segundos=COPIA_MAX_SEGUNDOS):
 def liberar_copia(token):
     with transacao() as cur:
         cur.execute("delete from app_meta where chave = 'copia_sheets' and valor->>'dono' = %s", (token,))
+
+
+# ---------------------------------------------------------------------------
+# Envio diário do Telegram: no máximo um por dia, decidido no banco
+# ---------------------------------------------------------------------------
+def estado_envio_telegram():
+    """Valor atual de app_meta.telegram_envio, lido direto (sem a memória do app)."""
+    with transacao(somente_leitura=True) as cur:
+        cur.execute("select valor from app_meta where chave = 'telegram_envio'")
+        linha = cur.fetchone()
+        return linha[0] if linha else None
+
+
+def reservar_envio_telegram(dia, quando):
+    """Reserva o envio do dia antes de falar com o Telegram.
+
+    Devolve ('reservado', None), ('enviado', valor) ou ('incerto', valor).
+    Só reserva se o dia ainda não tem envio, ou se o anterior falhou com certeza
+    (o Telegram recusou: nada chegou). Um envio sem confirmação fica 'enviando'
+    e não é repetido sozinho: melhor um aviso a menos que dois iguais.
+    """
+    with transacao() as cur:
+        cur.execute(
+            "insert into app_meta (chave, valor) values ('telegram_envio', "
+            "jsonb_build_object('dia', %s::text, 'estado', 'enviando', 'desde', %s::text)) "
+            "on conflict (chave) do update set valor = excluded.valor "
+            "where app_meta.valor->>'dia' is distinct from %s::text or app_meta.valor->>'estado' = 'falhou' "
+            "returning chave", (dia, quando, dia))
+        if cur.fetchone():
+            return 'reservado', None
+        cur.execute("select valor from app_meta where chave = 'telegram_envio'")
+        valor = cur.fetchone()[0]
+        return ('enviado' if valor.get('estado') == 'enviado' else 'incerto'), valor
+
+
+def concluir_envio_telegram(dia, estado, quando, detalhe=''):
+    """estado: 'enviado', 'falhou' (recusado, pode tentar de novo) ou 'incerto'."""
+    with transacao() as cur:
+        cur.execute(
+            "update app_meta set valor = valor || jsonb_build_object('estado', %s::text, 'em', %s::text, "
+            "'detalhe', %s::text) where chave = 'telegram_envio' and valor->>'dia' = %s::text",
+            (estado, quando, detalhe[:200], dia))
 
 
 # ---------------------------------------------------------------------------
