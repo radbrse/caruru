@@ -1,6 +1,6 @@
 """
 Sistema de Gestão de Pedidos - Cantinho do Caruru
-Versão 21.7 - Supabase (Postgres) como base principal; Sheets vira cópia de hora em hora
+Versão 21.8 - Exclusões e edições protegidas contra gravações de outro aparelho; histórico preserva saldo
 
 Módulos:
   config.py    - Constantes, logger, configurações

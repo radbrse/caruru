@@ -422,3 +422,11 @@ def test_aviso_do_telegram_no_app():
     assert nivel == 'warning' and antigo in msg            # só execuções manuais recentes: agendamento parado
     nivel, msg = _estado_notificador({'data': recente, 'agendada': recente, 'sucesso': False, 'resultado': 'Erro: X'})
     assert nivel == 'error' and 'Erro: X' in msg
+
+
+def test_confirmacao_do_pedido_usa_a_mesma_conta_de_saldo():
+    from dialogs import resumo_confirmacao
+    assert resumo_confirmacao(210, 'PAGO', 100) == (210, 0)       # PAGO quita, mesmo com entrada
+    assert resumo_confirmacao(210, 'NÃO PAGO', 100) == (100, 110)
+    assert resumo_confirmacao(210, 'PAGO', 0) == (210, 0)
+    assert resumo_confirmacao(210, 'NÃO PAGO', 0) is None

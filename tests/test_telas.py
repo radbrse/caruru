@@ -1,7 +1,7 @@
 """Smoke test do app real com dados locais fictícios, sem serviços externos."""
 from pathlib import Path
 import json
-from datetime import date
+from config import hoje_brasil
 import pandas as pd
 from streamlit.testing.v1 import AppTest
 
@@ -9,7 +9,7 @@ from streamlit.testing.v1 import AppTest
 def test_navegacao_e_busca_literal(tmp_path,monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path/'config.json').write_text(json.dumps({'preco_base':70}),encoding='utf-8')
-    row=dict(ID_Pedido=1,Cliente='Teste [VIP]',Caruru=1,Bobo=0,Valor=70,Data=str(date.today()),
+    row=dict(ID_Pedido=1,Cliente='Teste [VIP]',Caruru=1,Bobo=0,Valor=70,Data=str(hoje_brasil()),
              Hora='12:00',Hora_Entrega='',Status='🔴 Pendente',Pagamento='NÃO PAGO',Contato='',
              Desconto=0,Entrada=20,Observacoes='',Extra=False,Vegano=False,Delivery=False)
     pd.DataFrame([row]).to_csv('banco_de_dados_caruru.csv',index=False)

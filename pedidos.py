@@ -231,8 +231,41 @@ def atualizar_pedido(id_pedido, campos_atualizar):
         return False, f"❌ Erro ao atualizar: {e}"
 
 @transacional
-def excluir_pedido(id_pedido, motivo=""):
-    """Exclui pedido com registro."""
+def _chave_foto(id_pedido):
+    return f"foto_exclusao_{int(id_pedido)}"
+
+
+def pedir_exclusao(id_pedido, flag):
+    """Abre a confirmação de exclusão guardando o pedido como está agora.
+
+    A sessão se atualiza sozinha a cada clique (app._atualizar_se_mudou), então
+    comparar com ela no "Sim, excluir" deixaria passar um pagamento feito em
+    outro aparelho enquanto a confirmação estava aberta. A foto não muda.
+    """
+    df = st.session_state.pedidos
+    linha = df[df['ID_Pedido'] == id_pedido]
+    if len(linha) == 1:
+        st.session_state[_chave_foto(id_pedido)] = linha.iloc[0].copy()
+    st.session_state[flag] = True
+
+
+def foto_exclusao(id_pedido):
+    return st.session_state.get(_chave_foto(id_pedido))
+
+
+def esquecer_exclusao(id_pedido, flag=None):
+    st.session_state.pop(_chave_foto(id_pedido), None)
+    if flag:
+        st.session_state.pop(flag, None)
+
+
+def excluir_pedido(id_pedido, motivo="", esperado=None):
+    """Exclui pedido com registro.
+
+    `esperado` é o pedido como estava quando a confirmação abriu (pedir_exclusao).
+    Se qualquer campo mudou desde então, nada é excluído. Sem `esperado`, compara
+    com o pedido exibido na sessão.
+    """
     try:
         df = carregar_pedidos().copy(deep=True)
         mask = df['ID_Pedido'] == id_pedido
@@ -241,10 +274,13 @@ def excluir_pedido(id_pedido, motivo=""):
             return False, f"❌ Pedido #{id_pedido} não encontrado."
 
         pedido = df[mask].iloc[0]
-        exibidos = st.session_state.pedidos
-        exibido = exibidos[exibidos.ID_Pedido == id_pedido]
-        if len(exibido) != 1 or not exibido.iloc[0].equals(pedido):
-            return False, 'O pedido mudou desde a confirmação. Recarregue os dados antes de excluir.'
+        if esperado is None:
+            exibidos = st.session_state.pedidos
+            exibido = exibidos[exibidos.ID_Pedido == id_pedido]
+            esperado = exibido.iloc[0] if len(exibido) == 1 else None
+        if esperado is None or not esperado.equals(pedido):
+            return False, ('O pedido mudou desde que a confirmação foi aberta (por exemplo, um pagamento '
+                           'registrado em outro aparelho). Nada foi excluído; confira e tente de novo.')
         cliente = pedido.get('Cliente', 'Desconhecido')
 
         df_atualizado = df[~mask].reset_index(drop=True)

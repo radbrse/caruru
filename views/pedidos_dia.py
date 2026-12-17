@@ -9,7 +9,7 @@ from config import logger, hoje_brasil, agora_brasil, OPCOES_STATUS, OPCOES_PAGA
 from utils import (formatar_valor_br, get_status_badge, get_saldo_html, get_whatsapp_link,
                    limpar_telefone, cliente_html)
 from database import carregar_pedidos
-from pedidos import atualizar_pedido, excluir_pedido
+from pedidos import atualizar_pedido, excluir_pedido, pedir_exclusao, foto_exclusao, esquecer_exclusao
 from financeiro import totais_financeiros
 from ui import cabecalho, cartao, zebra
 
@@ -216,7 +216,7 @@ def _linha(pedido, n=0):
                         st.link_button("WhatsApp", f"https://wa.me/55{telefone}", icon=":material/chat:",
                                        use_container_width=True)
                     if st.button("Excluir", icon=":material/delete:", key=f"excluir_{pid}", use_container_width=True):
-                        st.session_state[f"confirmar_exclusao_{pid}"] = True
+                        pedir_exclusao(pid, f"confirmar_exclusao_{pid}")
                         st.rerun()
     _acoes_do_pedido(pedido)
 
@@ -371,7 +371,7 @@ def _acoes_do_pedido(pedido):
                     st.rerun()
 
                 if excluir:
-                    st.session_state[f"confirmar_exclusao_{id_em_edicao_dia}"] = True
+                    pedir_exclusao(id_em_edicao_dia, f"confirmar_exclusao_{id_em_edicao_dia}")
                     st.rerun()
 
     if st.session_state.get(f"confirmar_exclusao_{pid}", False):
@@ -379,7 +379,12 @@ def _acoes_do_pedido(pedido):
         col_conf_del1, col_conf_del2 = st.columns(2)
         with col_conf_del1:
             if st.button("Sim, excluir", icon=":material/delete:", key=f"confirmar_sim_{pid}", use_container_width=True, type="primary"):
-                sucesso, msg = excluir_pedido(pid, "Excluído via interface")
+                foto = foto_exclusao(pid)
+                if foto is None:
+                    sucesso, msg = False, "Abra a confirmação de exclusão de novo."
+                else:
+                    sucesso, msg = excluir_pedido(pid, "Excluído via interface", esperado=foto)
+                esquecer_exclusao(pid)
                 if sucesso:
                     for key in [f"editando_{pid}", f"visualizar_{pid}", f"confirmar_exclusao_{pid}", f"form_edit_{pid}"]:
                         st.session_state.pop(key, None)
@@ -396,5 +401,5 @@ def _acoes_do_pedido(pedido):
                     st.session_state.pop(f"confirmar_exclusao_{pid}", None)
         with col_conf_del2:
             if st.button("Cancelar", key=f"confirmar_nao_{pid}", use_container_width=True):
-                del st.session_state[f"confirmar_exclusao_{pid}"]
+                esquecer_exclusao(pid, f"confirmar_exclusao_{pid}")
                 st.rerun()

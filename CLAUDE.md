@@ -1,8 +1,17 @@
 # Cantinho do Caruru — Documentação Técnica
 
-Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.7**.
+Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.8**.
 
 ---
+
+## Proteções 21.8 (16/12/2026)
+
+- **Exclusão de pedido:** a sessão se atualiza a cada clique, então não serve de referência. `pedidos.pedir_exclusao(pid, flag)` guarda o pedido como estava quando a confirmação abriu (`foto_exclusao_{pid}`); o "Sim, excluir" chama `excluir_pedido(pid, esperado=foto)` e cancela se qualquer campo mudou. Vale para Gerenciar e Pedidos do dia.
+- **Histórico:** "Limpar histórico" e "Excluir selecionados" só apagam pedidos entregues e quitados (`historico.pedidos_removiveis`, saldo por `resumo_pagamento`, lido no estado atual). Pedidos com saldo nunca saem por ali.
+- **Edição de cliente:** `_salvar_edicao_cliente(..., original=)` compara contato e observações com os de quando o formulário abriu; se outro aparelho mudou, nada é gravado e a edição fecha (reabre com os dados atuais).
+- **Confirmação do pedido novo:** `dialogs.resumo_confirmacao` usa `resumo_pagamento` (PAGO quita, mesmo com entrada). Quantidades em kg.
+- **Testes:** datas de "hoje" vêm de `config.hoje_brasil()`, nunca de `date.today()` (o CI roda em UTC e falhava depois das 21h de Brasília).
+- Agendamentos do GitHub são "quando der": Telegram e cópia no Sheets passam a ser disparados pelo agendador do Supabase (ver "Agendador externo" abaixo).
 
 ## Banco 21.7 (11/12/2026) — Supabase como base principal
 

@@ -1,6 +1,6 @@
 """Outra sessão (outro aparelho) gravou: a tela recarrega sozinha, no arquivo e no banco."""
 import json
-from datetime import date
+from config import hoje_brasil
 from pathlib import Path
 
 import pandas as pd
@@ -13,7 +13,7 @@ APP = str(Path(__file__).resolve().parents[1] / 'app.py')
 
 
 def _pedido(id_pedido, cliente):
-    return dict(ID_Pedido=id_pedido, Cliente=cliente, Caruru=1, Bobo=0, Valor=70, Data=date.today(),
+    return dict(ID_Pedido=id_pedido, Cliente=cliente, Caruru=1, Bobo=0, Valor=70, Data=hoje_brasil(),
                 Hora='12:00', Hora_Entrega='', Status='🔴 Pendente', Pagamento='NÃO PAGO', Contato='',
                 Desconto=0, Entrada=0, Observacoes='', Extra=False, Vegano=False, Delivery=False)
 
@@ -97,3 +97,114 @@ def test_baixar_do_sheets_no_banco_avisa_o_que_sera_perdido(base, monkeypatch):
     at.run()
     assert any('será perdido' in e.value for e in at.error), [e.value for e in at.error]
     assert at.button(key='confirmar_restore_exec').disabled  # só depois de marcar a confirmação
+
+
+# ── Auditoria 21.8: confirmações abertas enquanto outro aparelho grava ─────────
+
+def _gravar_em_outro_aparelho(**campos):
+    import database
+    df = database.carregar_pedidos()
+    for coluna, valor in campos.items():
+        df.loc[df.ID_Pedido == 1, coluna] = valor
+    assert database.salvar_pedidos(df)
+
+
+def test_exclusao_cancelada_se_o_pedido_foi_pago_em_outro_aparelho(base):
+    import database
+    pc = _sessao()
+    pc.run()
+    pc.button(key='excluir_1').click().run()          # abre a confirmação
+    assert any('Excluir o pedido #1' in w.value for w in pc.warning)
+
+    _gravar_em_outro_aparelho(Pagamento='PAGO')       # celular registra o pagamento
+
+    pc.button(key='confirmar_sim_1').click().run()    # PC confirma a exclusão
+    assert not pc.exception
+    assert list(database.carregar_pedidos().ID_Pedido) == [1]
+    assert database.carregar_pedidos().Pagamento.iloc[0] == 'PAGO'
+    assert any('mudou desde que a confirmação foi aberta' in e.value for e in pc.error)
+
+
+def test_exclusao_sem_mudanca_continua_funcionando(base):
+    import database
+    pc = _sessao()
+    pc.run()
+    pc.button(key='excluir_1').click().run()
+    pc.button(key='confirmar_sim_1').click().run()
+    assert not pc.exception
+    assert database.carregar_pedidos().empty
+    assert 'foto_exclusao_1' not in pc.session_state
+
+
+def _historico(pedidos):
+    import database
+    assert database.salvar_pedidos(pd.DataFrame(pedidos), substituir=True)
+    pc = _sessao()
+    pc.run()
+    pc.radio(key='menu_tela').set_value('hist').run()
+    assert not pc.exception
+    return pc
+
+
+def _entregue(id_pedido, cliente, pagamento, valor=110):
+    return dict(_pedido(id_pedido, cliente), Status='✅ Entregue', Pagamento=pagamento, Valor=valor)
+
+
+def test_limpar_historico_mantem_pedidos_com_saldo(base):
+    import database
+    pc = _historico([_entregue(1, 'Ana', 'PAGO'), _entregue(2, 'Bia', 'NÃO PAGO'),
+                     _entregue(3, 'Caio', 'NÃO PAGO', valor=210) | dict(Entrada=100)])
+    next(b for b in pc.button if b.label == 'Limpar histórico').click().run()
+    assert any('1 pedido(s) entregue(s) e quitado(s)' in e.value for e in pc.error)
+    assert any('2 pedido(s) entregue(s) com saldo' in c.value for c in pc.caption)
+    pc.button(key='confirmar_limpar_hist').click().run()
+    assert not pc.exception
+    assert sorted(database.carregar_pedidos().ID_Pedido) == [2, 3]
+
+
+def test_excluir_selecionados_mantem_pedidos_com_saldo(base):
+    import database
+    pc = _historico([_entregue(1, 'Ana', 'PAGO'), _entregue(2, 'Bia', 'NÃO PAGO')])
+    pc.checkbox(key='sel_hist_1').check().run()
+    pc.checkbox(key='sel_hist_2').check().run()
+    pc.button(key='btn_del_sel_hist').click().run()
+    assert any('1 selecionado(s) ainda têm saldo' in c.value for c in pc.caption)
+    pc.button(key='confirmar_del_sel_hist').click().run()
+    assert not pc.exception
+    assert list(database.carregar_pedidos().ID_Pedido) == [2]
+
+
+def test_historico_so_com_saldo_nao_oferece_exclusao(base):
+    import database
+    pc = _historico([_entregue(2, 'Bia', 'NÃO PAGO')])
+    next(b for b in pc.button if b.label == 'Limpar histórico').click().run()
+    assert not [b for b in pc.button if b.key == 'confirmar_limpar_hist']
+    assert list(database.carregar_pedidos().ID_Pedido) == [2]
+
+
+def test_edicao_de_cliente_nao_sobrescreve_outro_aparelho(base):
+    import database
+    pc = _sessao()
+    pc.run()
+    pc.radio(key='menu_tela').set_value('cli').run()
+    pc.button(key='edit_cli_0').click().run()        # PC abre a edição de Ana
+
+    cli = database.carregar_clientes()                # celular muda o telefone de Ana
+    cli.loc[cli.Nome == 'Ana', 'Contato'] = '71988887777'
+    assert database.salvar_clientes(cli)
+
+    pc.text_area[-1].set_value('Prefere entrega cedo')
+    next(b for b in pc.button if b.label == 'Salvar').click().run()
+    assert not pc.exception
+    atual = database.carregar_clientes().set_index('Nome').loc['Ana']
+    assert atual.Contato == '71988887777' and not atual.Observacoes
+    assert any('alterado em outro aparelho' in w.value for w in pc.warning)
+    assert 'cli_editando' not in pc.session_state      # fecha: o formulário tinha o telefone antigo
+
+    # Reabre com o cadastro atual e grava sem perder o telefone novo.
+    pc.button(key='edit_cli_0').click().run()
+    assert any(t.value == '71988887777' for t in pc.text_input)
+    pc.text_area[-1].set_value('Prefere entrega cedo')
+    next(b for b in pc.button if b.label == 'Salvar').click().run()
+    atual = database.carregar_clientes().set_index('Nome').loc['Ana']
+    assert atual.Observacoes == 'Prefere entrega cedo' and atual.Contato == '71988887777'
