@@ -6,7 +6,21 @@ Contém funções de diálogo reutilizáveis para confirmações e interações.
 import streamlit as st
 from config import hoje_brasil
 from utils import formatar_valor_br, calcular_total, get_whatsapp_link
+from financeiro import resumo_pagamento
 from pedidos import criar_pedido
+
+
+def resumo_confirmacao(valor_total, pagamento, entrada):
+    """(recebido, falta) para a confirmação do pedido, ou None se nada foi pago.
+
+    Usa financeiro.resumo_pagamento, a mesma conta das outras telas: PAGO quita
+    o pedido mesmo com entrada parcial.
+    """
+    entrada = float(entrada or 0.0)
+    if entrada <= 0 and pagamento not in ('PAGO', 'METADE'):
+        return None
+    _total, recebido, falta = resumo_pagamento({'Valor': valor_total, 'Pagamento': pagamento, 'Entrada': entrada})
+    return recebido, falta
 
 
 @st.dialog("⚠️ CONFIRMAR DATA DO PEDIDO", width="large")
@@ -60,20 +74,19 @@ def confirmar_data_pedido():
     with col_resumo2:
         valor_total = calcular_total(pedido_temp['caruru'], pedido_temp['bobo'], pedido_temp['desconto'])
         st.markdown(f"""
-        **🥘 Caruru:** {pedido_temp['caruru']} un.
-        **🦐 Bobó:** {pedido_temp['bobo']} un.
+        **🥘 Caruru:** {pedido_temp['caruru']} kg
+        **🦐 Bobó:** {pedido_temp['bobo']} kg
         **💰 Valor:** {formatar_valor_br(valor_total)}
         """)
 
     if pedido_temp['desconto'] > 0:
         st.info(f"💸 Desconto aplicado: {pedido_temp['desconto']}%")
 
-    _entrada = float(pedido_temp.get('entrada', 0.0) or 0.0)
-    if _entrada > 0:
-        _entrada_aplicada = min(_entrada, valor_total)
-        _falta = max(0.0, valor_total - _entrada_aplicada)
+    _resumo = resumo_confirmacao(valor_total, pedido_temp.get('pagamento'), pedido_temp.get('entrada', 0.0))
+    if _resumo:
+        _recebido, _falta = _resumo
         st.success(
-            f"💵 Entrada: {formatar_valor_br(_entrada_aplicada)}  •  "
+            f"💵 Recebido: {formatar_valor_br(_recebido)}  •  "
             f"📥 Falta receber: {formatar_valor_br(_falta)}"
         )
 

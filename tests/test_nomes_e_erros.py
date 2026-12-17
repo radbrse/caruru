@@ -1,7 +1,7 @@
 """Mensagem de falha de leitura com o motivo, e nomes de clientes sem diferença de acento."""
 import json
 import re
-from datetime import date
+from config import hoje_brasil
 from pathlib import Path
 
 import pandas as pd
@@ -84,7 +84,7 @@ def test_grafias_duplicadas_usam_o_cadastro_identico(ambiente):
 
 
 def test_lista_de_sem_cadastro_ignora_acentos(tmp_path, monkeypatch):
-    hoje = str(date.today())
+    hoje = str(hoje_brasil())
     at = _app(tmp_path, monkeypatch,
               [_pedido(1, 'Joao Bonfim', hoje), _pedido(2, 'Maria Souza', hoje)], ['João Bonfim'])
     at.run()
