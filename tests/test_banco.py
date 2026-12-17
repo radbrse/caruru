@@ -357,3 +357,73 @@ def test_copia_no_sheets_nao_roda_duas_vezes_ao_mesmo_tempo(migrado, monkeypatch
     banco.liberar_copia(outro)
     assert banco.reservar_copia(segundos=-1)  # reserva vencida (quem copiava caiu) ...
     assert banco.reservar_copia()  # ... pode ser tomada
+
+
+def test_notificador_registra_execucoes_no_banco(migrado, monkeypatch):
+    import banco, notificador
+    from storage import estado_notificador
+    assert estado_notificador()[0] == 'warning'                     # nada registrado ainda
+
+    monkeypatch.setenv('GITHUB_EVENT_NAME', 'workflow_dispatch')
+    monkeypatch.setenv('AGENDADO', 'true')
+    notificador.registrar_execucao(True, '📨 2 pedido(s) enviados', enviado=True)
+    reg = banco.ler_meta('notificador')
+    assert reg['sucesso'] and reg['agendada'] == reg['data'] == reg['ultimo_envio']
+    assert estado_notificador()[0] == 'success'
+
+    monkeypatch.delenv('AGENDADO')                                  # botão manual do GitHub
+    monkeypatch.setattr(notificador, 'datetime', type('D', (), {
+        'now': staticmethod(lambda tz=None: __import__('datetime').datetime(2030, 1, 1, 9, tzinfo=tz))}))
+    notificador.registrar_execucao(True, '📭 Nenhum pedido', enviado=False)
+    novo = banco.ler_meta('notificador')
+    assert novo['data'] == '01/01/2030 09:00:00' and novo['manual']
+    assert novo['agendada'] == reg['agendada'] and novo['ultimo_envio'] == reg['ultimo_envio']
+
+    notificador.registrar_execucao(False, 'Erro: RuntimeError')
+    assert estado_notificador()[0] == 'error'
+
+
+def test_notificador_sem_banco_nao_registra_nem_falha(ambiente, monkeypatch):
+    import notificador
+    monkeypatch.setenv('SUPABASE_DB_URL', 'postgresql://ninguem:x@127.0.0.1:1/nada')
+    notificador.registrar_execucao(True, 'ok')                      # banco fora do ar: só anota no log
+
+
+def test_sql_do_agendador_roda_e_dispara_com_a_chave_do_vault(ambiente):
+    """docs/agendador.sql com Vault, pg_net e pg_cron simulados (existem só no Supabase)."""
+    import psycopg
+    sql = (Path(__file__).resolve().parents[1] / 'docs' / 'agendador.sql').read_text(encoding='utf-8')
+    assert 'ghp_' not in sql and 'github_pat_' not in sql           # nenhuma chave no arquivo
+    sql = '\n'.join(l for l in sql.splitlines() if not l.startswith('create extension'))
+    simulacao = """
+    do $$ begin create role anon; exception when duplicate_object then null; end $$;
+    do $$ begin create role authenticated; exception when duplicate_object then null; end $$;
+    create schema vault;
+    create table vault.decrypted_secrets(name text, decrypted_secret text);
+    insert into vault.decrypted_secrets values ('github_disparo', 'chave-de-teste');
+    create schema net;
+    create table net.chamadas(url text, body jsonb, headers jsonb, timeout int);
+    create function net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds int)
+      returns bigint language sql as
+      'insert into net.chamadas values (url, body, headers, timeout_milliseconds) returning 1::bigint';
+    create schema cron;
+    create table cron.job(jobname text primary key, schedule text, command text, active bool default true);
+    create function cron.schedule(n text, s text, c text) returns bigint language sql as
+      'insert into cron.job(jobname, schedule, command) values (n, s, c)
+         on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command
+       returning 1::bigint';
+    """
+    with psycopg.connect(novo_banco(), autocommit=True) as conn:
+        conn.execute(simulacao)
+        conn.execute(sql)
+        conn.execute(sql)                                            # rodar de novo não duplica
+        jobs = conn.execute("select jobname, schedule from cron.job order by 1").fetchall()
+        assert jobs == [('caruru-copia-sheets', '23 * * * *'), ('caruru-telegram', '5 7-15 * * *')]
+        conn.execute("select agendador.disparar('notificar_pedidos.yml')")
+        url, body, headers, _ = conn.execute("select * from net.chamadas").fetchone()
+        assert url == 'https://api.github.com/repos/radbrse/caruru/actions/workflows/notificar_pedidos.yml/dispatches'
+        assert body == {'ref': 'main', 'inputs': {'agendado': 'true'}}
+        assert headers['Authorization'] == 'Bearer chave-de-teste' and headers['User-Agent']
+        conn.execute("delete from vault.decrypted_secrets")
+        with pytest.raises(psycopg.errors.RaiseException, match='github_disparo'):
+            conn.execute("select agendador.disparar('backup_sheets.yml')")

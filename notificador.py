@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """
 Notificador de pedidos — Cantinho do Caruru
-Executado pelo GitHub Actions diariamente às 07h (horário de Brasília).
-Lê os pedidos do dia seguinte no Google Sheets e envia resumo via Telegram.
+Executado pelo GitHub Actions de hora em hora na janela da manhã. O disparo
+confiável vem do agendador do Supabase (docs/AGENDADOR.md), que chama o
+workflow com agendado=true; o cron do próprio GitHub fica como reserva.
+Lê os pedidos do dia seguinte (banco ou Sheets) e envia resumo via Telegram.
+Cada execução fica registrada em app_meta.notificador, que o app exibe.
 """
 
 import os
@@ -217,7 +220,52 @@ def enviar_telegram(token: str, chat_id: str, mensagem: str) -> dict:
     return enviar_mensagem(token, chat_id, mensagem)
 
 
-def main():
+def disparo_manual() -> bool:
+    """Manual = botão "Run workflow" do GitHub: envia sem olhar horário nem "já enviei hoje".
+
+    O agendador do Supabase também usa workflow_dispatch, mas manda agendado=true
+    e segue as mesmas regras do cron.
+    """
+    if os.environ.get("GITHUB_EVENT_NAME", "schedule") != "workflow_dispatch":
+        return False
+    return os.environ.get("AGENDADO", "").strip().lower() != "true"
+
+
+def registrar_execucao(sucesso: bool, resultado: str, enviado: bool = False):
+    """Grava a última execução em app_meta.notificador (só com o banco em uso).
+
+    O app usa esse registro para avisar quando o Telegram para de rodar.
+    Nunca derruba o notificador: se o banco não responder, só anota no log.
+    """
+    if not os.environ.get("SUPABASE_DB_URL", "").strip():
+        return
+    try:
+        import banco
+        if not banco.ativo():
+            return
+        anterior = banco.ler_meta("notificador") or {}
+        agora = datetime.now(FUSO_BRASIL).strftime("%d/%m/%Y %H:%M:%S")
+        banco.gravar_meta("notificador", {
+            "data": agora,
+            "sucesso": bool(sucesso),
+            "resultado": str(resultado)[:300],
+            "manual": disparo_manual(),
+            # Só execuções automáticas contam para "o agendamento está vivo".
+            "agendada": anterior.get("agendada") if disparo_manual() else agora,
+            "ultimo_envio": agora if enviado else anterior.get("ultimo_envio"),
+        })
+    except Exception as e:
+        gh_notice(f"Execução não registrada no banco ({type(e).__name__}).")
+
+
+def _fim(msg: str) -> tuple[str, bool]:
+    gh_notice(msg)
+    print(msg)
+    return msg, False
+
+
+def main() -> tuple[str, bool]:
+    """Devolve (resultado, enviado)."""
     gcp_json, token, chat_id = validar_secrets()
 
     print("\n🔗 Conectando ao Google Sheets...")
@@ -227,10 +275,12 @@ def main():
     # O cron do GitHub Actions é "best-effort" e frequentemente pula horários específicos.
     # Por isso usamos hora_atual >= hora_config + flag de "já enviei hoje" no Sheets:
     # se o run das 11h for pulado, o das 12h pega; depois de enviar, os runs seguintes pulam.
-    trigger = os.environ.get("GITHUB_EVENT_NAME", "schedule")
+    manual = disparo_manual()
     hoje_iso = datetime.now(FUSO_BRASIL).date().isoformat()
 
-    if trigger != "workflow_dispatch":
+    if not manual:
+        if os.environ.get("AGENDADO", "").strip().lower() == "true":
+            print("🕒 Disparo do agendador (Supabase) — segue horário e idempotência.")
         hora_config = obter_hora_notificacao(client)
         hora_atual = datetime.now(FUSO_BRASIL).hour
         ultima_data = obter_ultima_data_envio(client)
@@ -238,16 +288,10 @@ def main():
         print(f"📅 Hoje: {hoje_iso} | Última notificação enviada: {ultima_data or '(nunca)'}")
 
         if hora_atual < hora_config:
-            msg = f"⏭️ Ainda não chegou a janela ({hora_atual:02d}h < {hora_config:02d}h Brasília)."
-            gh_notice(msg)
-            print(msg)
-            sys.exit(0)
+            return _fim(f"⏭️ Ainda não chegou a janela ({hora_atual:02d}h < {hora_config:02d}h Brasília).")
 
         if ultima_data == hoje_iso:
-            msg = f"✅ Notificação de hoje ({hoje_iso}) já foi enviada — pulando."
-            gh_notice(msg)
-            print(msg)
-            sys.exit(0)
+            return _fim(f"✅ Notificação de hoje ({hoje_iso}) já foi enviada — pulando.")
     else:
         print("📤 Disparado manualmente — verificação de horário/idempotência ignorada")
 
@@ -262,11 +306,8 @@ def main():
     # Em disparos automáticos (cron), só envia se houver pelo menos 1 pedido.
     # NÃO atualiza last_notification_date aqui — assim o próximo cron tenta de novo
     # caso o usuário cadastre um pedido depois (no mesmo dia, dentro da janela).
-    if not pedidos and trigger != "workflow_dispatch":
-        msg = f"📭 Nenhum pedido para {amanha.isoformat()} — sem envio (tentará novamente na próxima hora)."
-        gh_notice(msg)
-        print(msg)
-        sys.exit(0)
+    if not pedidos and not manual:
+        return _fim(f"📭 Nenhum pedido para {amanha.isoformat()} — sem envio (tentará novamente na próxima hora).")
 
     mensagem = formatar_mensagem(pedidos, amanha, rotulo_data="Pedidos para amanhã")
     print("\n--- Mensagem a enviar ---")
@@ -281,18 +322,23 @@ def main():
 
     # Marca como enviado hoje apenas em disparos automáticos
     # (manuais não devem bloquear o envio automático do mesmo dia)
-    if trigger != "workflow_dispatch":
+    if not manual:
         salvar_ultima_data_envio(client, hoje_iso)
         print(f"📝 Registrado: notificação de {hoje_iso} enviada.")
+    return f"📨 {len(pedidos)} pedido(s) de {amanha.strftime('%d/%m')} enviados ao Telegram.", True
 
 
 if __name__ == "__main__":
     try:
-        main()
-    except SystemExit:
+        resultado, enviado = main()
+        registrar_execucao(True, resultado, enviado)
+    except SystemExit as e:
+        if e.code not in (0, None):
+            registrar_execucao(False, "Configuração incompleta (secrets). Veja o log do GitHub Actions.")
         raise
     except Exception as e:
         gh_error(f"Erro inesperado: {type(e).__name__}: {e}")
+        registrar_execucao(False, f"Erro: {type(e).__name__}")
         import traceback
         traceback.print_exc()
         sys.exit(1)

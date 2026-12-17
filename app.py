@@ -191,6 +191,10 @@ with st.sidebar:
     getattr(st, nivel_backup)(mensagem_backup, icon=_ICONE_BACKUP.get(nivel_backup))
     if not banco.ativo() and not st.session_state.get('sync_automatico_habilitado', True):
         st.error("Sem backup automático: dados em risco.", icon=":material/warning:")
+    from storage import estado_notificador
+    _aviso_telegram = estado_notificador()
+    if _aviso_telegram and _aviso_telegram[0] != 'success':  # só aparece quando precisa de atenção
+        getattr(st, _aviso_telegram[0])(_aviso_telegram[1], icon=":material/notifications_off:")
 
     # Configuração de Sincronização Automática
     status_sheets, msg_sheets = verificar_status_sheets()

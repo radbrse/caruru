@@ -4,8 +4,15 @@ name: Cópia no Sheets — Cantinho do Caruru
 # Sem SUPABASE_DB_URL (ou antes da migração), sai sem fazer nada.
 on:
   schedule:
-    - cron: "23 * * * *" # de hora em hora (minuto 23, fora do pico do minuto 0)
+    # Reserva: o cron do GitHub é "quando der" (em dez/2026 rodou 1–3 vezes por dia).
+    # O disparo confiável vem do agendador do Supabase (docs/AGENDADOR.md).
+    - cron: "23 * * * *"
   workflow_dispatch:
+    inputs:
+      agendado:
+        description: "Disparo do agendador do Supabase (só informativo aqui)"
+        type: boolean
+        default: false
 
 concurrency:
   group: backup-sheets
