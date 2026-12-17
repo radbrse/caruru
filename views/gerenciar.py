@@ -13,7 +13,7 @@ from config import (
 from database import salvar_pedidos, carregar_pedidos
 from financeiro import resumo_pagamento, totais_financeiros
 from integridade import nome_busca
-from pedidos import atualizar_pedido, excluir_pedido
+from pedidos import atualizar_pedido, excluir_pedido, pedir_exclusao, foto_exclusao, esquecer_exclusao
 from ui import cabecalho, cartao, zebra, paginar, mostrar_mais
 from utils import (
     formatar_valor_br, get_status_badge, get_pagamento_badge, get_saldo_html, get_whatsapp_link, gerar_link_whatsapp,
@@ -294,7 +294,7 @@ def _acoes_do_pedido(pedido):
 
                 if excluir:
                     # Define flag para mostrar confirmação FORA do form
-                    st.session_state[f"confirmar_exclusao_all_{id_em_edicao}"] = True
+                    pedir_exclusao(id_em_edicao, f"confirmar_exclusao_all_{id_em_edicao}")
                     st.rerun()
 
         # Confirmação de exclusão - FORA do form
@@ -307,7 +307,12 @@ def _acoes_do_pedido(pedido):
             with col_conf_del_all1:
                 if st.button("Sim, excluir", icon=":material/delete:", key=f"confirmar_sim_all_{pedido['ID_Pedido']}", use_container_width=True, type="primary"):
                     id_para_excluir = int(pedido['ID_Pedido'])
-                    ok, mensagem = excluir_pedido(id_para_excluir)
+                    foto = foto_exclusao(id_para_excluir)
+                    if foto is None:
+                        ok, mensagem = False, "Abra a confirmação de exclusão de novo."
+                    else:
+                        ok, mensagem = excluir_pedido(id_para_excluir, esperado=foto)
+                    esquecer_exclusao(id_para_excluir)
                     if ok:
                         # Limpa TODOS os estados relacionados ao pedido
                         keys_to_delete = [
@@ -339,7 +344,7 @@ def _acoes_do_pedido(pedido):
             with col_conf_del_all2:
                 if st.button("Cancelar", key=f"confirmar_nao_all_{pedido['ID_Pedido']}", use_container_width=True):
                     # Remove flag de confirmação
-                    del st.session_state[f"confirmar_exclusao_all_{pedido['ID_Pedido']}"]
+                    esquecer_exclusao(int(pedido['ID_Pedido']), f"confirmar_exclusao_all_{pedido['ID_Pedido']}")
                     st.rerun()
 
 

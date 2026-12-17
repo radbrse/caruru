@@ -32,6 +32,35 @@ _ORDENS = {
 }
 
 
+def pedidos_removiveis(df, ids=None):
+    """IDs que a limpeza do histórico pode apagar: entregues e sem saldo a receber.
+
+    Lê o estado atual (não o da tela): um pedido que voltou a ficar pendente ou
+    ainda deve dinheiro nunca é apagado por aqui. Devolve (ids, mantidos_com_saldo).
+    """
+    alvo = df[df['Status'] == "✅ Entregue"]
+    if ids is not None:
+        alvo = alvo[alvo['ID_Pedido'].isin(list(ids))]
+    quitados = [resumo_pagamento(p)[2] <= 0 for p in alvo.to_dict('records')]
+    removiveis = alvo[quitados]['ID_Pedido'].tolist() if len(alvo) else []
+    return removiveis, len(alvo) - len(removiveis)
+
+
+def _apagar_do_historico(ids_pedidos, operacao, descricao):
+    """Apaga do banco só os pedidos removíveis entre `ids_pedidos` (None = todos)."""
+    df_atual = st.session_state.pedidos
+    ids, mantidos = pedidos_removiveis(df_atual, ids_pedidos)
+    if not ids:
+        return True, 0, mantidos
+    if not salvar_pedidos(df_atual[~df_atual['ID_Pedido'].isin(ids)]):
+        return False, 0, mantidos
+    st.session_state.pedidos = carregar_pedidos()
+    registrar_alteracao(operacao, 0, "Historico", f"{len(ids)} pedidos", descricao)
+    sincronizar_automaticamente(operacao="excluir")
+    logger.info(f"🗑️ {operacao}: {len(ids)} pedidos removidos, {mantidos} com saldo mantidos")
+    return True, len(ids), mantidos
+
+
 def _txt_hora(valor):
     return valor.strftime('%H:%M') if (hasattr(valor, 'strftime') and pd.notna(valor)) else ""
 
@@ -165,25 +194,28 @@ def render():
 
         # Confirmação de exclusão seletiva
         if st.session_state.get('confirmar_deletar_selecionados', False) and selecionados:
-            st.warning(f"Excluir permanentemente {len(selecionados)} pedido(s) entregue(s)? Esta ação não pode ser desfeita.", icon=":material/delete:")
+            ids_ok, com_saldo = pedidos_removiveis(df, selecionados)
+            if ids_ok:
+                st.warning(f"Excluir permanentemente {len(ids_ok)} pedido(s) entregue(s) e quitado(s)? "
+                           "Esta ação não pode ser desfeita.", icon=":material/delete:")
+            else:
+                st.info("Nenhum dos selecionados pode ser excluído.", icon=":material/lock:")
+            if com_saldo:
+                st.caption(f"{com_saldo} selecionado(s) ainda têm saldo a receber e serão mantidos.")
             col_ds1, col_ds2 = st.columns(2)
             with col_ds1:
-                if st.button("Sim, excluir selecionados", key="confirmar_del_sel_hist", type="primary", use_container_width=True):
+                if ids_ok and st.button("Sim, excluir selecionados", key="confirmar_del_sel_hist", type="primary",
+                                        use_container_width=True):
                     try:
-                        df_atual = st.session_state.pedidos
-                        df_atual = df_atual[~df_atual['ID_Pedido'].isin(selecionados)]
-                        if not salvar_pedidos(df_atual):
+                        ok, n, mantidos = _apagar_do_historico(selecionados, "DELETAR_SELETIVO", "excluídos")
+                        if not ok:
                             st.error("Não foi possível excluir. Tente novamente.")
                         else:
-                            st.session_state.pedidos = carregar_pedidos()
-                            registrar_alteracao("DELETAR_SELETIVO", 0, "Historico", f"{len(selecionados)} pedidos", "excluídos")
-                            sincronizar_automaticamente(operacao="excluir")
-                            logger.info(f"🗑️ Deleção seletiva: {len(selecionados)} pedidos removidos")
-                            st.toast(f"{len(selecionados)} pedido(s) excluído(s).", icon=":material/delete:")
+                            st.toast(f"{n} pedido(s) excluído(s)." + (f" {mantidos} com saldo mantido(s)." if mantidos else ""),
+                                     icon=":material/delete:")
                             _limpar_sel()
-                        st.session_state['confirmar_deletar_selecionados'] = False
-
-                        st.rerun()
+                            st.session_state['confirmar_deletar_selecionados'] = False
+                            st.rerun()
                     except Exception as e:
                         logger.error(f"Erro na deleção seletiva: {e}", exc_info=True)
                         st.error(f"Erro: {e}")
@@ -195,27 +227,27 @@ def render():
         # Confirmação de limpeza de histórico
         if st.session_state.get('confirmar_limpar_historico', False):
             with st.container():
-                st.error("Limpar todo o histórico? Todos os pedidos entregues serão excluídos permanentemente.", icon=":material/delete_sweep:")
+                ids_ok, com_saldo = pedidos_removiveis(df)
+                if ids_ok:
+                    st.error(f"Limpar o histórico? {len(ids_ok)} pedido(s) entregue(s) e quitado(s), de todos os "
+                             "períodos (não só os exibidos), serão excluídos permanentemente.",
+                             icon=":material/delete_sweep:")
+                else:
+                    st.info("Não há pedidos entregues e quitados para limpar.", icon=":material/lock:")
+                if com_saldo:
+                    st.caption(f"{com_saldo} pedido(s) entregue(s) com saldo a receber serão mantidos.")
 
                 col_limpar1, col_limpar2 = st.columns(2)
                 with col_limpar1:
-                    if st.button("Sim, limpar tudo", key="confirmar_limpar_hist", type="primary", use_container_width=True):
+                    if ids_ok and st.button("Sim, limpar", key="confirmar_limpar_hist", type="primary",
+                                            use_container_width=True):
                         try:
-                            df_atual = st.session_state.pedidos
-                            qtd_removidos = len(df_atual[df_atual['Status'] == "✅ Entregue"])
-
-                            df_atual = df_atual[df_atual['Status'] != "✅ Entregue"]
-
-                            if not salvar_pedidos(df_atual):
+                            ok, n, mantidos = _apagar_do_historico(None, "LIMPAR_HISTORICO", "entregues quitados")
+                            st.session_state['confirmar_limpar_historico'] = False
+                            if not ok:
                                 st.error("Não foi possível limpar o histórico. Tente novamente.")
-                                st.session_state['confirmar_limpar_historico'] = False
                             else:
-                                st.session_state.pedidos = carregar_pedidos()
-                                registrar_alteracao("LIMPAR_HISTORICO", 0, "Historico", f"{qtd_removidos} pedidos", "0 pedidos")
-                                sincronizar_automaticamente(operacao="excluir")
-                                logger.info(f"🗑️ Histórico limpo: {qtd_removidos} pedidos removidos e sincronizados com Sheets")
-                                st.session_state['confirmar_limpar_historico'] = False
-                                st.toast("Histórico limpo.", icon=":material/delete_sweep:")
+                                st.toast(f"{n} pedido(s) removido(s) do histórico.", icon=":material/delete_sweep:")
                                 st.rerun()
                         except Exception as e:
                             logger.error(f"Erro ao limpar histórico: {e}", exc_info=True)

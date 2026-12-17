@@ -1,6 +1,6 @@
 """Novo visual: selos, saldo na linha do pedido, tela do dia, menu com contagem e Sair."""
 import json
-from datetime import date
+from config import hoje_brasil
 from pathlib import Path
 
 import pandas as pd
@@ -10,7 +10,7 @@ APP = str(Path(__file__).resolve().parents[1] / 'app.py')
 
 
 def _pedido(id_pedido, cliente, status, pagamento='NÃO PAGO', entrada=0, hora='12:00', delivery=False):
-    return dict(ID_Pedido=id_pedido, Cliente=cliente, Caruru=3, Bobo=0, Valor=210, Data=str(date.today()),
+    return dict(ID_Pedido=id_pedido, Cliente=cliente, Caruru=3, Bobo=0, Valor=210, Data=str(hoje_brasil()),
                 Hora=hora, Hora_Entrega='15:40' if 'Entregue' in status else '', Status=status,
                 Pagamento=pagamento, Contato='71955550123', Desconto=0, Entrada=entrada, Observacoes='',
                 Extra=False, Vegano=False, Delivery=delivery)

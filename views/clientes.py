@@ -17,8 +17,23 @@ from integridade import nome_busca
 # ==============================================================================
 # OPERAÇÕES RESILIENTES (mesma lógica que as antigas abas Lista/Excluir)
 # ==============================================================================
+CLIENTE_ALTERADO = ('Este cliente foi alterado em outro aparelho enquanto você editava. '
+                    'Nada foi gravado; abra a edição de novo para ver os dados atuais.')
+
+
+def _dados_cliente(row):
+    """Contato e observações normalizados, para saber se o cadastro mudou."""
+    contato = row.get('Contato', '')
+    obs = row.get('Observacoes', '')
+    contato = '' if contato is None or pd.isna(contato) else limpar_telefone(str(contato))
+    obs = '' if obs is None or pd.isna(obs) else str(obs).strip()
+    return contato, obs
+
+
 @transacional
-def _salvar_edicao_cliente(nome_antigo, nome_novo, contato_novo, obs_nova):
+def _salvar_edicao_cliente(nome_antigo, nome_novo, contato_novo, obs_nova, original=None):
+    """Grava a edição. `original` = (contato, obs) quando o formulário abriu:
+    se outro aparelho mudou o cadastro nesse meio-tempo, nada é gravado."""
     nome_antigo, nome_novo = str(nome_antigo).strip(), (nome_novo or '').strip()
     if not nome_novo:
         return False, [('error', 'Nome é obrigatório.')]
@@ -26,6 +41,8 @@ def _salvar_edicao_cliente(nome_antigo, nome_novo, contato_novo, obs_nova):
     mask = clientes.Nome.str.strip() == nome_antigo
     if not mask.any():
         return False, [('error', 'Cliente não encontrado. Recarregue os dados.')]
+    if original is not None and _dados_cliente(clientes[mask].iloc[0]) != tuple(original):
+        return False, [('warning', CLIENTE_ALTERADO)]
     if nome_novo.lower() != nome_antigo.lower() and nome_novo.lower() in clientes.loc[~mask, 'Nome'].str.strip().str.lower().tolist():
         return False, [('warning', 'Já existe um cliente com esse nome.')]
     clientes.loc[mask, ['Nome', 'Contato', 'Observacoes']] = [nome_novo, limpar_telefone(contato_novo), (obs_nova or '').strip()]
@@ -193,14 +210,21 @@ def render():
                             cancelar_ed = st.form_submit_button("Cancelar", use_container_width=True)
 
                     if salvar_ed:
-                        ok, msgs = _salvar_edicao_cliente(nome_ed, e_nome, e_tel, e_obs)
+                        ok, msgs = _salvar_edicao_cliente(nome_ed, e_nome, e_tel, e_obs,
+                                                          original=st.session_state.get('cli_editando_original'))
                         for tipo, texto in msgs:
                             getattr(st, tipo, st.write)(texto)
                         if ok:
                             st.session_state.pop('cli_editando', None)
+                            st.session_state.pop('cli_editando_original', None)
                             st.rerun()
+                        elif ('warning', CLIENTE_ALTERADO) in msgs:
+                            # O formulário ainda mostra os dados antigos: fecha para reabrir com os atuais.
+                            st.session_state.pop('cli_editando', None)
+                            st.session_state.pop('cli_editando_original', None)
                     if cancelar_ed:
                         st.session_state.pop('cli_editando', None)
+                        st.session_state.pop('cli_editando_original', None)
                         st.rerun()
 
         # ── Painel inline de EXCLUSÃO ────────────────────────────────────────
@@ -266,6 +290,7 @@ def render():
                     rc_info.markdown(f"<div class='cli-nome'>{safe_html(nome)}</div>{tel_html}", unsafe_allow_html=True)
                     if rc_e.button("", icon=":material/edit:", key=f"edit_cli_{i}", help="Editar cliente", type="tertiary"):
                         st.session_state['cli_editando'] = nome
+                        st.session_state['cli_editando_original'] = _dados_cliente(c)
                         st.session_state.pop('cli_excluindo', None)
                         st.rerun()
                     if rc_d.button("", icon=":material/delete:", key=f"del_cli_{i}", help="Excluir cliente", type="tertiary"):
