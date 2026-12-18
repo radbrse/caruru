@@ -208,3 +208,42 @@ def test_edicao_de_cliente_nao_sobrescreve_outro_aparelho(base):
     next(b for b in pc.button if b.label == 'Salvar').click().run()
     atual = database.carregar_clientes().set_index('Nome').loc['Ana']
     assert atual.Observacoes == 'Prefere entrega cedo' and atual.Contato == '71988887777'
+
+
+
+def test_limpeza_apaga_so_a_lista_mostrada_na_confirmacao(base):
+    import database
+    pc = _historico([_entregue(1, 'Ana', 'PAGO'), _entregue(2, 'Bia', 'NÃO PAGO'), _entregue(3, 'Caio', 'PAGO')])
+    next(b for b in pc.button if b.label == 'Limpar histórico').click().run()
+    assert any('2 pedido(s) entregue(s) e quitado(s)' in e.value for e in pc.error)
+
+    df = database.carregar_pedidos()                     # outro aparelho, com a confirmação aberta:
+    df.loc[df.ID_Pedido == 2, 'Pagamento'] = 'PAGO'      # paga o #2 (não estava na lista)
+    df.loc[df.ID_Pedido == 3, 'Observacoes'] = 'trocar'  # e anota algo no #3
+    assert database.salvar_pedidos(df)
+
+    pc.button(key='confirmar_limpar_hist').click().run()
+    assert not pc.exception
+    assert sorted(database.carregar_pedidos().ID_Pedido) == [2, 3]
+    assert [i['ID_Pedido'] for i in database.listar_lixeira()] == [1]
+
+
+def test_pedido_excluido_volta_da_lixeira(base):
+    import database
+    original = database.carregar_pedidos()
+    pc = _sessao()
+    pc.run()
+    pc.button(key='excluir_1').click().run()
+    pc.button(key='confirmar_sim_1').click().run()
+    assert database.carregar_pedidos().empty
+    item, = database.listar_lixeira()
+    assert item['ID_Pedido'] == 1 and item['Cliente'] == 'Ana'
+
+    pc.radio(key='menu_tela').set_value('man').run()
+    pc.button(key='abrir_lixeira').click().run()
+    pc.button(key=f"restaurar_lix_{item['chave']}").click().run()
+    assert not pc.exception
+    volta = database.carregar_pedidos()
+    pd.testing.assert_frame_equal(volta.reset_index(drop=True), original.reset_index(drop=True))
+    assert database.listar_lixeira() == []
+    assert not [b for b in pc.button if (b.key or '').startswith('restaurar_lix_')]

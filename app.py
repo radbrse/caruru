@@ -1,6 +1,6 @@
 """
 Sistema de Gestão de Pedidos - Cantinho do Caruru
-Versão 21.8 - Exclusões e edições protegidas contra gravações de outro aparelho; histórico preserva saldo
+Versão 21.9 - Lixeira de 30 dias, envio do Telegram controlado pelo banco, registros públicos sem dados de clientes
 
 Módulos:
   config.py    - Constantes, logger, configurações
@@ -195,6 +195,13 @@ with st.sidebar:
     _aviso_telegram = estado_notificador()
     if _aviso_telegram and _aviso_telegram[0] != 'success':  # só aparece quando precisa de atenção
         getattr(st, _aviso_telegram[0])(_aviso_telegram[1], icon=":material/notifications_off:")
+    if banco.ativo():
+        from storage import alertas_agendador
+        _alertas = alertas_agendador()
+        if _alertas:  # o mais grave primeiro; o resto fica em Manutenção → Automações
+            _alertas.sort(key=lambda a: a[0] != 'error')
+            getattr(st, _alertas[0][0])(_alertas[0][1] + (f" (+{len(_alertas) - 1} em Manutenção → Automações)"
+                                                         if len(_alertas) > 1 else ""), icon=":material/schedule:")
 
     # Configuração de Sincronização Automática
     status_sheets, msg_sheets = verificar_status_sheets()

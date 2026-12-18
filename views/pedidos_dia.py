@@ -375,7 +375,7 @@ def _acoes_do_pedido(pedido):
                     st.rerun()
 
     if st.session_state.get(f"confirmar_exclusao_{pid}", False):
-        st.warning(f"Excluir o pedido #{pid} de {pedido['Cliente']}? Esta ação não pode ser desfeita.", icon=":material/warning:")
+        st.warning(f"Excluir o pedido #{pid} de {pedido['Cliente']}? Ele fica 30 dias na lixeira (Manutenção → Lixeira).", icon=":material/warning:")
         col_conf_del1, col_conf_del2 = st.columns(2)
         with col_conf_del1:
             if st.button("Sim, excluir", icon=":material/delete:", key=f"confirmar_sim_{pid}", use_container_width=True, type="primary"):
@@ -392,7 +392,7 @@ def _acoes_do_pedido(pedido):
                         st.session_state['pedido_em_edicao_dia_id'] = None
                     time_module.sleep(0.5)
                     st.session_state.pedidos = carregar_pedidos()
-                    st.toast(f"Pedido #{pid} excluído com sucesso!", icon="🗑️")
+                    st.toast(f"Pedido #{pid} excluído. Fica 30 dias na lixeira.", icon="🗑️")
                     logger.info(f"✅ Pedido {pid} excluído via Pedidos do Dia - Total restante: {len(st.session_state.pedidos)}")
                     st.rerun()
                 else:

@@ -300,7 +300,7 @@ def _acoes_do_pedido(pedido):
         # Confirmação de exclusão - FORA do form
         if st.session_state.get(f"confirmar_exclusao_all_{pedido['ID_Pedido']}", False):
             st.warning(f"Excluir o pedido #{int(pedido['ID_Pedido'])} de {pedido['Cliente']}?")
-            st.caption("Esta ação não pode ser desfeita.")
+            st.caption("O pedido fica 30 dias na lixeira (Manutenção → Lixeira) e pode ser restaurado.")
 
             col_conf_del_all1, col_conf_del_all2 = st.columns(2)
 
@@ -333,7 +333,7 @@ def _acoes_do_pedido(pedido):
 
                         # SINCRONIZAÇÃO AUTOMÁTICA COM GOOGLE SHEETS
 
-                        st.toast(f"Pedido #{id_para_excluir} excluído.", icon=":material/delete:")
+                        st.toast(f"Pedido #{id_para_excluir} excluído. Fica 30 dias na lixeira.", icon=":material/delete:")
                         logger.info(f"✅ Pedido {id_para_excluir} excluído via Gerenciar Tudo - Total restante: {len(st.session_state.pedidos)}")
                         st.rerun()
                     else:

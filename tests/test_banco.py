@@ -402,10 +402,13 @@ def test_sql_do_agendador_roda_e_dispara_com_a_chave_do_vault(ambiente):
     create table vault.decrypted_secrets(name text, decrypted_secret text);
     insert into vault.decrypted_secrets values ('github_disparo', 'chave-de-teste');
     create schema net;
-    create table net.chamadas(url text, body jsonb, headers jsonb, timeout int);
+    create table net.chamadas(id bigserial, url text, body jsonb, headers jsonb, timeout int);
+    create table net._http_response(id bigint, status_code int, error_msg text, headers jsonb);
     create function net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds int)
       returns bigint language sql as
-      'insert into net.chamadas values (url, body, headers, timeout_milliseconds) returning 1::bigint';
+      'insert into net.chamadas (url, body, headers, timeout) values (url, body, headers, timeout_milliseconds)
+       returning id';
+    create table app_meta (chave text primary key, valor jsonb not null);
     create schema cron;
     create table cron.job(jobname text primary key, schedule text, command text, active bool default true);
     create function cron.schedule(n text, s text, c text) returns bigint language sql as
@@ -418,12 +421,149 @@ def test_sql_do_agendador_roda_e_dispara_com_a_chave_do_vault(ambiente):
         conn.execute(sql)
         conn.execute(sql)                                            # rodar de novo não duplica
         jobs = conn.execute("select jobname, schedule from cron.job order by 1").fetchall()
-        assert jobs == [('caruru-copia-sheets', '23 * * * *'), ('caruru-telegram', '5 7-15 * * *')]
+        assert jobs == [('caruru-copia-sheets', '23 * * * *'), ('caruru-registro', '*/15 * * * *'),
+                        ('caruru-telegram', '5 7-15 * * *')]
         conn.execute("select agendador.disparar('notificar_pedidos.yml')")
-        url, body, headers, _ = conn.execute("select * from net.chamadas").fetchone()
+        url, body, headers, _ = conn.execute("select url, body, headers, timeout from net.chamadas").fetchone()
         assert url == 'https://api.github.com/repos/radbrse/caruru/actions/workflows/notificar_pedidos.yml/dispatches'
         assert body == {'ref': 'main', 'inputs': {'agendado': 'true'}}
         assert headers['Authorization'] == 'Bearer chave-de-teste' and headers['User-Agent']
         conn.execute("delete from vault.decrypted_secrets")
         with pytest.raises(psycopg.errors.RaiseException, match='github_disparo'):
             conn.execute("select agendador.disparar('backup_sheets.yml')")
+
+
+def _notificador_no_banco(monkeypatch, pedido, envio=None):
+    import notificador
+    monkeypatch.setenv('GITHUB_EVENT_NAME', 'workflow_dispatch')
+    monkeypatch.setenv('AGENDADO', 'true')
+    monkeypatch.setattr(notificador, 'validar_secrets', lambda: ('FAKE', 'FAKE', 'FAKE'))
+    monkeypatch.setattr(notificador, 'conectar_sheets', lambda c: object())
+    monkeypatch.setattr(notificador, 'obter_hora_notificacao', lambda c: 0)
+    monkeypatch.setattr(notificador, 'carregar_pedidos_do_banco', lambda *a: [pedido])
+    monkeypatch.setattr(notificador, 'obter_ultima_data_envio', lambda c: None)   # Sheets fora do ar
+    monkeypatch.setattr(notificador, 'salvar_ultima_data_envio', lambda *a: None)
+    enviados = []
+    def enviar(*a):
+        enviados.append(a)
+        if envio:
+            envio()
+        return {'result': {'message_id': 7}}
+    monkeypatch.setattr(notificador, 'enviar_telegram', enviar)
+    return notificador, enviados
+
+
+def test_envio_diario_controlado_pelo_banco_mesmo_com_sheets_fora(migrado, monkeypatch):
+    import banco
+    notificador, enviados = _notificador_no_banco(monkeypatch, migrado[1])
+    notificador.executar()
+    assert len(enviados) == 1 and banco.estado_envio_telegram()['estado'] == 'enviado'
+    notificador.executar()                                     # próxima hora: Sheets ilegível, mas o banco sabe
+    assert len(enviados) == 1
+    assert banco.ler_meta('notificador')['sucesso']
+
+
+def test_envio_incerto_nao_e_repetido_sozinho(migrado, monkeypatch, capsys):
+    import banco
+    from telegram_envio import EnvioTelegramParcial
+    def sem_resposta():
+        raise EnvioTelegramParcial('0/1 partes confirmadas.', confirmadas=0, incerto=True)
+    notificador, enviados = _notificador_no_banco(monkeypatch, migrado[1], envio=sem_resposta)
+    with pytest.raises(SystemExit):
+        notificador.executar()
+    assert banco.estado_envio_telegram()['estado'] == 'incerto'
+    notificador, enviados = _notificador_no_banco(monkeypatch, migrado[1])
+    with pytest.raises(SystemExit):
+        notificador.executar()
+    assert enviados == [] and 'não confirmou' in capsys.readouterr().out
+    reg = banco.ler_meta('notificador')
+    assert not reg['sucesso'] and 'Confira o Telegram' in reg['resultado']
+
+
+def test_envio_recusado_tenta_de_novo_na_proxima_hora(migrado, monkeypatch):
+    import banco
+    from telegram_envio import EnvioTelegramParcial
+    def recusado():
+        raise EnvioTelegramParcial('0/1 partes confirmadas.', confirmadas=0, incerto=False)
+    notificador, _ = _notificador_no_banco(monkeypatch, migrado[1], envio=recusado)
+    with pytest.raises(SystemExit):
+        notificador.executar()
+    assert banco.estado_envio_telegram()['estado'] == 'falhou'
+    notificador, enviados = _notificador_no_banco(monkeypatch, migrado[1])
+    notificador.executar()
+    assert len(enviados) == 1 and banco.estado_envio_telegram()['estado'] == 'enviado'
+
+
+def test_duas_execucoes_ao_mesmo_tempo_reservam_uma_vez(migrado):
+    import banco
+    assert banco.reservar_envio_telegram('2026-12-18', 'agora')[0] == 'reservado'
+    situacao, valor = banco.reservar_envio_telegram('2026-12-18', 'depois')
+    assert situacao == 'incerto' and valor['desde'] == 'agora'
+    assert banco.reservar_envio_telegram('2026-12-19', 'amanhã')[0] == 'reservado'
+
+
+def test_agendador_registra_resposta_e_vencimento_da_chave_sem_segredo(ambiente):
+    """agendador.registrar() resume disparos e respostas do GitHub em app_meta.agendador."""
+    import psycopg
+    from storage import _estado_agendador
+    sql = (Path(__file__).resolve().parents[1] / 'docs' / 'agendador.sql').read_text(encoding='utf-8')
+    sql = '\n'.join(l for l in sql.splitlines() if not l.startswith('create extension'))
+    simulacao = """
+    do $$ begin create role anon; exception when duplicate_object then null; end $$;
+    do $$ begin create role authenticated; exception when duplicate_object then null; end $$;
+    create schema vault;
+    create table vault.decrypted_secrets(name text, decrypted_secret text);
+    insert into vault.decrypted_secrets values ('github_disparo', 'chave-secreta-xyz');
+    create schema net;
+    create sequence net.ids;
+    create table net._http_response(id bigint, status_code int, error_msg text, headers jsonb);
+    create function net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds int)
+      returns bigint language sql as 'select nextval(''net.ids'')';
+    create schema cron;
+    create table cron.job(jobname text primary key, schedule text, command text, active bool default true);
+    create function cron.schedule(n text, s text, c text) returns bigint language sql as
+      'insert into cron.job(jobname, schedule, command) values (n, s, c)
+         on conflict (jobname) do update set schedule = excluded.schedule returning 1::bigint';
+    create table app_meta (chave text primary key, valor jsonb not null);
+    """
+    with psycopg.connect(novo_banco(), autocommit=True) as conn:
+        conn.execute(simulacao)
+        conn.execute(sql)
+        conn.execute("select agendador.disparar('backup_sheets.yml')")         # id 1: GitHub aceitou
+        conn.execute("select agendador.disparar('notificar_pedidos.yml')")     # id 2: chave recusada
+        conn.execute("""insert into net._http_response values
+            (1, 204, null, '{"GitHub-Authentication-Token-Expiration": "2099-12-17 10:00:00 UTC"}'),
+            (2, 401, null, '{}')""")
+        conn.execute("select agendador.registrar()")
+        resumo = conn.execute("select valor from app_meta where chave = 'agendador'").fetchone()[0]
+    assert 'chave-secreta-xyz' not in str(resumo)
+    assert resumo['backup_sheets.yml']['status'] == 204 and resumo['notificar_pedidos.yml']['status'] == 401
+    assert resumo['chave_expira'] == '2099-12-17 10:00:00 UTC'
+    niveis = dict((m.split(':')[0], n) for n, m in _estado_agendador(resumo))
+    assert niveis['Cópia no Sheets'] == 'success' and niveis['Telegram'] == 'error'
+    assert any('válida até 17/12/2099' in m for _, m in _estado_agendador(resumo))
+
+
+def test_lixeira_entra_na_mesma_transacao_da_exclusao(migrado):
+    import banco, database
+    df = database.carregar_pedidos()
+    velho = df.copy()
+    outro = df.copy()                                    # outro aparelho grava antes
+    outro.loc[0, 'Observacoes'] = 'mudou'
+    assert database.salvar_pedidos(outro)
+    sai = velho['ID_Pedido'] == 1
+    assert not database.salvar_pedidos(velho[~sai], lixeira=velho[sai], motivo='teste')   # revisão velha
+    assert database.listar_lixeira() == []               # nada foi para a lixeira
+    assert list(database.carregar_pedidos().ID_Pedido) == [1]
+    assert banco.listar_lixeira() == []
+
+
+def test_lixeira_no_banco_esquece_depois_de_30_dias(migrado):
+    import banco, database
+    df = database.carregar_pedidos()
+    sai = df['ID_Pedido'] == 1
+    assert database.salvar_pedidos(df[~sai], lixeira=df[sai], motivo='teste')
+    assert len(database.listar_lixeira()) == 1
+    with banco.transacao() as cur:
+        cur.execute("update pedidos_lixeira set excluido_em = now() - interval '31 days'")
+    assert database.listar_lixeira() == []

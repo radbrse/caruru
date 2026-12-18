@@ -284,8 +284,9 @@ def excluir_pedido(id_pedido, motivo="", esperado=None):
         cliente = pedido.get('Cliente', 'Desconhecido')
 
         df_atualizado = df[~mask].reset_index(drop=True)
+        df_atualizado.attrs = df.attrs.copy()
 
-        if not salvar_pedidos(df_atualizado):
+        if not salvar_pedidos(df_atualizado, lixeira=df[mask], motivo=motivo or "Excluído pelo app"):
             return False, "❌ ERRO: Não foi possível excluir o pedido. Tente novamente."
 
         st.session_state.pedidos = carregar_pedidos()

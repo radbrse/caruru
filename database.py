@@ -507,14 +507,82 @@ def _serializar_pedidos(df):
     return salvar
 
 
+# ---------------------------------------------------------------------------
+# Lixeira: pedidos excluídos ficam LIXEIRA_DIAS dias e podem voltar
+# ---------------------------------------------------------------------------
+LIXEIRA_DIAS = 30
+ARQUIVO_LIXEIRA = 'lixeira_pedidos.json'
+
+
+def _registros_lixeira(df_removidos):
+    if df_removidos is None or not len(df_removidos):
+        return []
+    return _serializar_pedidos(df_removidos.copy()).to_dict('records')
+
+
+def _lixeira_arquivo():
+    import json
+    try:
+        with open(ARQUIVO_LIXEIRA, encoding='utf-8') as f:
+            itens = json.load(f)
+    except (OSError, ValueError):
+        return []
+    limite = datetime.now().timestamp() - LIXEIRA_DIAS * 86400
+    return [i for i in itens if i.get('quando', 0) >= limite]
+
+
+def _gravar_lixeira_arquivo(itens):
+    from storage import escrever_json
+    escrever_json(ARQUIVO_LIXEIRA, itens)
+
+
+def listar_lixeira():
+    """Lista de dicts: chave, ID_Pedido, Cliente, Data, Valor, motivo, excluido_em (texto), dados."""
+    from config import FUSO_BRASIL
+    if banco.ativo():
+        itens = [dict(i, excluido_em=i['excluido_em'].astimezone(FUSO_BRASIL).strftime('%d/%m/%Y %H:%M'))
+                 for i in banco.listar_lixeira()]
+    else:
+        itens = [dict(chave=i['chave'], dados=i['dados'], motivo=i.get('motivo', ''),
+                      excluido_em=datetime.fromtimestamp(i['quando'], FUSO_BRASIL).strftime('%d/%m/%Y %H:%M'))
+                 for i in sorted(_lixeira_arquivo(), key=lambda i: i['quando'], reverse=True)]
+    for i in itens:
+        d = i['dados']
+        i.update(ID_Pedido=int(d.get('ID_Pedido', 0)), Cliente=d.get('Cliente', ''),
+                 Data=d.get('Data', ''), Valor=float(d.get('Valor', 0) or 0))
+    return itens
+
+
+@transacional
+def restaurar_da_lixeira(chave):
+    """Devolve o pedido à base com o mesmo número. (ok, mensagem)."""
+    item = next((i for i in listar_lixeira() if i['chave'] == str(chave)), None)
+    if item is None:
+        return False, 'Este pedido não está mais na lixeira.'
+    pedidos = carregar_pedidos()
+    pid = item['ID_Pedido']
+    if (pd.to_numeric(pedidos['ID_Pedido'], errors='coerce') == pid).any():
+        return False, f'Já existe um pedido #{pid} na base; nada foi restaurado.'
+    linha = _normalizar_pedidos(validar_pedidos(pd.DataFrame([item['dados']], columns=list(COLUNAS_PEDIDOS))))
+    novo = pd.concat([pedidos, linha], ignore_index=True).sort_values('ID_Pedido').reset_index(drop=True)
+    novo.attrs = pedidos.attrs.copy()
+    if not salvar_pedidos(novo, restaurado=item['chave']):
+        return False, 'Não foi possível restaurar. Tente novamente.'
+    return True, f"Pedido #{pid} ({item['Cliente']}) restaurado."
+
+
 def _revisao_esperada(df, substituir):
     """None libera a substituição explícita; sem revisão conta como sessão desatualizada."""
     return None if substituir else df.attrs.get('revisao_arquivo', 'sem-revisao')
 
 
 @transacional
-def salvar_pedidos(df, *, substituir=False):
-    """Salva pedidos: no banco (transação) ou no CSV (trava, backup e escrita atômica)."""
+def salvar_pedidos(df, *, substituir=False, lixeira=None, motivo="", restaurado=None):
+    """Salva pedidos: no banco (transação) ou no CSV (trava, backup e escrita atômica).
+
+    `lixeira`: DataFrame dos pedidos que saíram; ficam LIXEIRA_DIAS dias na lixeira
+    (no banco, na mesma transação). `restaurado`: chave da lixeira que voltou.
+    """
     if df is None or not isinstance(df, pd.DataFrame):
         logger.error("DataFrame inválido para salvar")
         return False
@@ -522,7 +590,9 @@ def salvar_pedidos(df, *, substituir=False):
     try:
         if banco.ativo():
             nova = banco.gravar_pedidos(_serializar_pedidos(df).to_dict('records'),
-                                        _revisao_esperada(df, substituir))
+                                        _revisao_esperada(df, substituir),
+                                        lixeira=_registros_lixeira(lixeira), motivo=motivo,
+                                        restaurado=restaurado)
             logger.info(f"✅ Pedidos salvos no banco: {len(df)} registros ({nova})")
             return True
     except Exception as e:
@@ -545,9 +615,24 @@ def salvar_pedidos(df, *, substituir=False):
                 atualizar_meta(ultimo_id=maior)
 
             temp_file = f"{ARQUIVO_PEDIDOS}.tmp"
+            itens_lixeira = None
+            if restaurado is not None or lixeira is not None:
+                itens_lixeira = _lixeira_arquivo()
+                if restaurado is not None:
+                    restantes = [i for i in itens_lixeira if i['chave'] != str(restaurado)]
+                    if len(restantes) == len(itens_lixeira):
+                        raise ValueError('Este pedido já saiu da lixeira.')
+                    itens_lixeira = restantes
+                import uuid
+                agora = datetime.now().timestamp()
+                itens_lixeira += [dict(chave=uuid.uuid4().hex, quando=agora, motivo=str(motivo or '')[:200],
+                                       dados=r) for r in _registros_lixeira(lixeira)]
+
             salvar.to_csv(temp_file, index=False)
             shutil.move(temp_file, ARQUIVO_PEDIDOS)
             registrar_tabela(ARQUIVO_PEDIDOS, salvar)
+            if itens_lixeira is not None:
+                _gravar_lixeira_arquivo(itens_lixeira)
 
             if os.path.exists(ARQUIVO_PEDIDOS):
                 tamanho = os.path.getsize(ARQUIVO_PEDIDOS)

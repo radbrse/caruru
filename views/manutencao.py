@@ -31,14 +31,80 @@ from sheets import (
 from telegram_format import formatar_mensagem
 
 
+def _secao_lixeira():
+    """Pedidos excluídos nos últimos 30 dias, com botão para restaurar.
+
+    Só consulta a base quando aberta: trocar de tela não deve abrir transação.
+    """
+    from database import listar_lixeira, restaurar_da_lixeira, registrar_alteracao, LIXEIRA_DIAS
+    from sheets import sincronizar_automaticamente
+    from utils import formatar_valor_br
+    st.subheader("Lixeira")
+    st.caption(f"Pedidos excluídos ficam {LIXEIRA_DIAS} dias aqui e podem voltar com o mesmo número. "
+               "Depois disso saem de vez.")
+    if not st.session_state.get('lixeira_aberta'):
+        if st.button("Abrir lixeira", icon=":material/delete:", key="abrir_lixeira"):
+            st.session_state['lixeira_aberta'] = True
+            st.rerun()
+        return
+    itens = listar_lixeira()
+    if not itens:
+        st.info("A lixeira está vazia.")
+    for item in itens:
+        c1, c2 = st.columns([4, 1], vertical_alignment="center")
+        c1.markdown(f"**#{item['ID_Pedido']} {item['Cliente']}** · entrega {item['Data']} · "
+                    f"{formatar_valor_br(item['Valor'])}  \n"
+                    f"<small>Excluído em {item['excluido_em']} · {item['motivo'] or 'sem motivo'}</small>",
+                    unsafe_allow_html=True)
+        if c2.button("Restaurar", icon=":material/restore_from_trash:", key=f"restaurar_lix_{item['chave']}",
+                     use_container_width=True):
+            ok, msg = restaurar_da_lixeira(item['chave'])
+            if ok:
+                st.session_state.pedidos = carregar_pedidos()
+                registrar_alteracao("RESTAURAR", item['ID_Pedido'], "pedido_completo", "lixeira", item['Cliente'])
+                sincronizar_automaticamente(operacao="restaurar")
+                st.toast(msg, icon=":material/restore_from_trash:")
+                st.rerun()
+            st.error(msg)
+    if st.button("Fechar lixeira", key="fechar_lixeira"):
+        st.session_state['lixeira_aberta'] = False
+        st.rerun()
+
+
+def _secao_automacoes():
+    """Painel único: aviso do Telegram, cópia no Sheets e agendador do Supabase."""
+    from storage import estado_backup, estado_notificador, estado_agendador
+    st.subheader("Automações")
+    st.caption("Aviso do Telegram e cópia no Sheets rodam no GitHub, disparados de hora em hora "
+               "pelo agendador do Supabase (passo a passo em docs/AGENDADOR.md).")
+    st.markdown("**Aviso do Telegram**")
+    estado = estado_notificador()
+    if estado is None:
+        st.info("Disponível com o banco (Supabase) ativo.")
+    else:
+        getattr(st, estado[0])(estado[1])
+    st.markdown("**Cópia no Google Sheets**")
+    nivel, mensagem = estado_backup(st.session_state.get('sync_automatico_habilitado', True))
+    getattr(st, nivel)(mensagem)
+    st.markdown("**Agendador do Supabase**")
+    for nivel, mensagem in estado_agendador():
+        getattr(st, nivel)(mensagem)
+
+
 def render():
     """Renderiza a página de Manutenção."""
     cabecalho("Manutenção", "Backups, Google Sheets, Telegram e configurações.")
 
-    t1, t2, t3, t4, t5, t6, t7 = st.tabs([":material/description: Logs", ":material/history: Histórico", ":material/save: Backups", ":material/cloud: Google Sheets", ":material/send: Telegram", ":material/settings: Config", ":material/database: Banco de dados"])
+    t1, t2, t3, t4, t5, t6, t7, t8, t9 = st.tabs([":material/description: Logs", ":material/history: Histórico", ":material/save: Backups", ":material/cloud: Google Sheets", ":material/send: Telegram", ":material/settings: Config", ":material/database: Banco de dados", ":material/delete: Lixeira", ":material/monitor_heart: Automações"])
 
     with t7:
         _secao_banco()
+
+    with t8:
+        _secao_lixeira()
+
+    with t9:
+        _secao_automacoes()
 
     # ===== ABA 1: LOGS =====
     with t1:
