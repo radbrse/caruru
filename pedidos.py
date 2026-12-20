@@ -26,7 +26,7 @@ from financeiro import preco_contratado
 # CRUD DE PEDIDOS
 # ==============================================================================
 @transacional
-def criar_pedido(cliente, caruru, bobo, data, hora, status, pagamento, contato, desconto, observacoes, extra=False, vegano=False, delivery=False, entrada=0.0):
+def criar_pedido(cliente, caruru, bobo, data, hora, status, pagamento, contato, desconto, observacoes, extra=False, vegano=False, delivery=False, entrada=0.0, congelado=False):
     """Cria novo pedido com validação completa."""
     erros = []
     avisos = []
@@ -93,7 +93,8 @@ def criar_pedido(cliente, caruru, bobo, data, hora, status, pagamento, contato, 
         "Observacoes": observacoes.strip() if observacoes else "",
         "Extra": bool(extra),
         "Vegano": bool(vegano),
-        "Delivery": bool(delivery)
+        "Delivery": bool(delivery),
+        "Congelado": bool(congelado),
     }
 
     df_novo = pd.DataFrame([novo])
@@ -148,7 +149,7 @@ def atualizar_pedido(id_pedido, campos_atualizar):
 
         # Força object dtype em colunas com tipos Python nativos antes de .at[] assignments
         # (pandas 2.x + Python 3.13 rejeita atribuição de datetime.date/time com dtype inferido)
-        for _col in ['Data', 'Hora', 'Hora_Entrega', 'Extra', 'Vegano', 'Delivery']:
+        for _col in ['Data', 'Hora', 'Hora_Entrega', 'Extra', 'Vegano', 'Delivery', 'Congelado']:
             if _col in df.columns:
                 df[_col] = df[_col].astype(object)
 

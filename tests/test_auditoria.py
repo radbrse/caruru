@@ -321,15 +321,15 @@ def test_corrupto_nao_vira_base_vazia(ambiente):
     with pytest.raises(RuntimeError):database.carregar_pedidos()
 
 
-def test_roundtrip_preserva_17_colunas_e_flags(ambiente):
+def test_roundtrip_preserva_18_colunas_e_flags(ambiente):
     import database,config
     df=database.carregar_pedidos()
-    df.loc[0,['Entrada','Extra','Vegano','Delivery']]=[30,True,True,True]
+    df.loc[0,['Entrada','Extra','Vegano','Delivery','Congelado']]=[30,True,True,True,True]
     assert database.salvar_pedidos(df)
     result=database.carregar_pedidos()
-    assert list(result.columns)==config.COLUNAS_PEDIDOS and len(result.columns)==17
+    assert list(result.columns)==config.COLUNAS_PEDIDOS and len(result.columns)==18
     assert result.iloc[0].Entrada==30
-    assert all(bool(result.iloc[0][c]) for c in ['Extra','Vegano','Delivery'])
+    assert all(bool(result.iloc[0][c]) for c in ['Extra','Vegano','Delivery','Congelado'])
 
 
 @pytest.mark.somente_arquivo

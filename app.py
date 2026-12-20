@@ -1,6 +1,6 @@
 """
 Sistema de Gestão de Pedidos - Cantinho do Caruru
-Versão 21.9 - Lixeira de 30 dias, envio do Telegram controlado pelo banco, registros públicos sem dados de clientes
+Versão 21.10 - Marca Congelado; Pedidos do dia com aviso do próximo dia, atalhos e calendário do mês
 
 Módulos:
   config.py    - Constantes, logger, configurações

@@ -114,6 +114,8 @@ def formatar_mensagem(pedidos, data_alvo: date, rotulo_data: str = "Pedidos") ->
             flags.append("🌿 Vegano")
         if campo_verdadeiro(p.get("Delivery", "")):
             flags.append("🛵 Delivery")
+        if campo_verdadeiro(p.get("Congelado", "")):
+            flags.append("❄️ Congelado")
 
         falta = calcular_falta(p.get("Pagamento"), p.get("Valor"), p.get("Entrada"))
         if falta > 0:

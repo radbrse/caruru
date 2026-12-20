@@ -1,8 +1,9 @@
 """Página de Pedidos do Dia."""
 
+import calendar as _calendario_py
 import streamlit as st
 import pandas as pd
-from datetime import time
+from datetime import date, time
 import time as time_module
 
 from config import logger, hoje_brasil, agora_brasil, OPCOES_STATUS, OPCOES_PAGAMENTO
@@ -14,6 +15,9 @@ from financeiro import totais_financeiros
 from ui import cabecalho, cartao, zebra
 
 _DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
+_DIAS_CURTOS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
+_MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro",
+          "outubro", "novembro", "dezembro"]
 
 # Filtros da lista. "A entregar" é o padrão: é o que a cozinha acompanha no dia.
 _FILTROS = {
@@ -68,6 +72,105 @@ def _ordenar(df, ordem):
         return df
 
 
+# ── Dias com pedidos: aviso de dia vazio, atalhos e calendário do mês ─────────
+def dias_com_pedidos(df):
+    """{data: (pedidos, a entregar)} de todos os dias com pedido; cancelados não contam."""
+    if df.empty:
+        return {}
+    validos = df[df['Data'].apply(lambda d: isinstance(d, date))]
+    ativos = validos[~validos['Status'].str.contains("Cancelado", na=False)]
+    if ativos.empty:
+        return {}
+    total = ativos.groupby('Data').size()
+    pend = ativos[~ativos['Status'].str.contains("Entregue", na=False)].groupby('Data').size()
+    return {d: (int(n), int(pend.get(d, 0))) for d, n in total.items()}
+
+
+def dia_mais_proximo(dias, referencia):
+    """Próximo dia com pedidos depois de `referencia`; sem nenhum adiante, o último antes. None se não há."""
+    adiante = [d for d in dias if d > referencia]
+    if adiante:
+        return min(adiante)
+    antes = [d for d in dias if d < referencia]
+    return max(antes) if antes else None
+
+
+def _ir_para(dia):
+    """Callback: troca o dia exibido (roda antes do seletor de data ser criado)."""
+    st.session_state['data_pedidos_dia'] = dia
+    st.session_state['cal_mes'] = (dia.year, dia.month)
+
+
+def _mudar_mes(passo):
+    ano, mes = st.session_state['cal_mes']
+    mes += passo
+    if mes < 1:
+        ano, mes = ano - 1, 12
+    elif mes > 12:
+        ano, mes = ano + 1, 1
+    st.session_state['cal_mes'] = (ano, mes)
+
+
+def _rotulo_dia(d, dias):
+    return f"{_DIAS_CURTOS[d.weekday()]} {d.strftime('%d/%m')} · {dias[d][1]}"
+
+
+def _proximos_dias(dias, selecionado):
+    """Atalho: próximos dias (de hoje em diante) com pedidos a entregar."""
+    hoje = hoje_brasil()
+    proximos = sorted(d for d, (_, pend) in dias.items() if d >= hoje and pend and d != selecionado)[:5]
+    if not proximos:
+        return
+    rotulos = {_rotulo_dia(d, dias): d for d in proximos}
+
+    def _escolher():
+        escolha = st.session_state.get('atalho_proximos_dias')
+        if escolha in rotulos:
+            _ir_para(rotulos[escolha])
+        st.session_state['atalho_proximos_dias'] = None
+
+    st.pills("Próximos dias com pedidos a entregar", list(rotulos), key="atalho_proximos_dias",
+             on_change=_escolher, help="Número depois do ponto: pedidos a entregar no dia")
+
+
+def _calendario(dias, selecionado):
+    """Mês em grade; cada dia é um botão. Cor = estado: azul com entregas pendentes,
+    verde com tudo entregue, laranja o dia escolhido; hoje tem contorno."""
+    hoje = hoje_brasil()
+    if st.session_state.get('cal_ref') != selecionado or 'cal_mes' not in st.session_state:
+        st.session_state['cal_ref'] = selecionado
+        st.session_state['cal_mes'] = (selecionado.year, selecionado.month)
+    ano, mes = st.session_state['cal_mes']
+    with st.expander(":material/calendar_month: Calendário de pedidos", expanded=False):
+        with st.container(key="cal_topo"):
+            n1, n2, n3, n4 = st.columns([1, 4, 1, 1.6], vertical_alignment="center")
+            n1.button("", icon=":material/chevron_left:", key="calnav_ant", on_click=_mudar_mes, args=(-1,),
+                      help="Mês anterior", use_container_width=True)
+            n2.markdown(f'<div class="cal-mes">{_MESES[mes - 1].capitalize()} {ano}</div>', unsafe_allow_html=True)
+            n3.button("", icon=":material/chevron_right:", key="calnav_prox", on_click=_mudar_mes, args=(1,),
+                      help="Próximo mês", use_container_width=True)
+            n4.button("Hoje", key="calnav_hoje", on_click=_ir_para, args=(hoje,), use_container_width=True)
+        with st.container(key="calendario"):
+            for col, nome in zip(st.columns(7), ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"]):
+                col.markdown(f'<div class="cal-sem">{nome}</div>', unsafe_allow_html=True)
+            for semana in _calendario_py.Calendar(firstweekday=6).monthdatescalendar(ano, mes):
+                for col, d in zip(st.columns(7), semana):
+                    if d.month != mes:
+                        col.markdown('<div class="cal-fora"></div>', unsafe_allow_html=True)
+                        continue
+                    total, pend = dias.get(d, (0, 0))
+                    estado = 'sel' if d == selecionado else 'pend' if pend else 'feito' if total else 'livre'
+                    dica = (f"{total} pedido(s)" + (f", {pend} a entregar" if pend else ", todos entregues")
+                            if total else None)
+                    col.button(str(d.day), key=f"cald_{estado}{'_hoje' if d == hoje else ''}_{d.isoformat()}",
+                               on_click=_ir_para, args=(d,), help=dica, type="tertiary", use_container_width=True)
+        no_mes = sum(1 for d in dias if (d.year, d.month) == (ano, mes))
+        st.markdown(
+            '<div class="cal-legenda"><span class="pend"></span>entregas pendentes'
+            '<span class="feito"></span>tudo entregue<span class="hoje"></span>hoje'
+            f'<em>{no_mes} dia(s) com pedidos neste mês</em></div>', unsafe_allow_html=True)
+
+
 def _cliente_html(pedido, pid):
     return cliente_html(pedido, f"#{pid} às {_hora(pedido)}")
 
@@ -75,9 +178,13 @@ def _cliente_html(pedido, pid):
 def render():
     df = st.session_state.pedidos
 
+    if 'data_pedidos_dia' not in st.session_state:
+        st.session_state['data_pedidos_dia'] = hoje_brasil()
+    dias = dias_com_pedidos(df)
+
     col_tit, col_data = st.columns([3, 1], vertical_alignment="bottom")
     with col_data:
-        dt_filter = st.date_input("Data", hoje_brasil(), format="DD/MM/YYYY", key="data_pedidos_dia")
+        dt_filter = st.date_input("Data", format="DD/MM/YYYY", key="data_pedidos_dia")
     eh_hoje = dt_filter == hoje_brasil()
     with col_tit:
         if eh_hoje:
@@ -86,6 +193,9 @@ def render():
                       "Bem-vindo ao Cantinho do Caruru")
         else:
             cabecalho("Pedidos do dia", f"{_DIAS[dt_filter.weekday()].capitalize()}, {dt_filter.strftime('%d/%m/%Y')}")
+
+    _proximos_dias(dias, dt_filter)
+    _calendario(dias, dt_filter)
 
     if df.empty:
         st.info("Sem pedidos cadastrados.")
@@ -109,6 +219,18 @@ def render():
 
     # ── Cartões de indicadores ──────────────────────────────────────────────
     ativos = df_dia[~df_dia['Status'].str.contains("Cancelado", na=False)]
+    if ativos.empty:
+        proximo = dia_mais_proximo(dias, dt_filter)
+        if proximo is not None:
+            total, pend = dias[proximo]
+            quando = "Próximo dia com pedidos" if proximo > dt_filter else "Último dia com pedidos"
+            detalhe = f"{total} pedido(s)" + (f", {pend} a entregar" if pend else "")
+            c_av, c_ir = st.columns([3, 1], vertical_alignment="center")
+            c_av.info(f"Nenhum pedido para {'hoje' if eh_hoje else dt_filter.strftime('%d/%m/%Y')}. "
+                      f"{quando}: **{_DIAS[proximo.weekday()]}, {proximo.strftime('%d/%m')}** ({detalhe}).",
+                      icon=":material/event:")
+            c_ir.button(f"Ver {proximo.strftime('%d/%m')}", key="ir_dia_mais_proximo", on_click=_ir_para,
+                        args=(proximo,), type="primary", icon=":material/arrow_forward:", use_container_width=True)
     a_entregar = ativos[~ativos['Status'].str.contains("Entregue", na=False)]
     pendentes = df_dia[df_dia['Status'] == "🔴 Pendente"]
     delivery = a_entregar[a_entregar['Delivery'] == True]
@@ -338,6 +460,7 @@ def _acoes_do_pedido(pedido):
                     novo_extra = st.checkbox("Pedido extra", value=bool(pedido_atual.get('Extra', False)), key=f"extra_edit_{pid}")
                     novo_vegano = st.checkbox("Vegano", value=bool(pedido_atual.get('Vegano', False)), key=f"vegano_edit_{pid}")
                     novo_delivery = st.checkbox("Delivery", value=bool(pedido_atual.get('Delivery', False)), key=f"delivery_edit_{pid}")
+                    novo_congelado = st.checkbox("Congelado", value=bool(pedido_atual.get('Congelado', False)), key=f"congelado_edit_{pid}")
 
                 col_save, col_cancel, col_delete = st.columns([2, 2, 1])
                 with col_save:
@@ -355,6 +478,7 @@ def _acoes_do_pedido(pedido):
                             "Data": nova_data, "Hora": nova_hora, "Status": novo_status, "Pagamento": novo_pagamento,
                             "Caruru": novo_caruru, "Bobo": novo_bobo, "Desconto": novo_desconto, "Entrada": novo_entrada,
                             "Observacoes": novas_obs, "Extra": novo_extra, "Vegano": novo_vegano, "Delivery": novo_delivery,
+                            "Congelado": novo_congelado,
                         }
                         if alterar_hora_ent:
                             campos["Hora_Entrega"] = nova_hora_ent
