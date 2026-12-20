@@ -141,7 +141,12 @@ def _calendario(dias, selecionado):
         st.session_state['cal_ref'] = selecionado
         st.session_state['cal_mes'] = (selecionado.year, selecionado.month)
     ano, mes = st.session_state['cal_mes']
-    with st.expander(":material/calendar_month: Calendário de pedidos", expanded=False):
+    # Com on_change="rerun" o expander guarda se está aberto: fechado, a grade
+    # (uns 100 elementos) não é montada e os cliques no resto da tela ficam leves.
+    caixa = st.expander(":material/calendar_month: Calendário de pedidos", key="cal_aberto", on_change="rerun")
+    if not caixa.open:
+        return
+    with caixa:
         with st.container(key="cal_topo"):
             n1, n2, n3, n4 = st.columns([1, 4, 1, 1.6], vertical_alignment="center")
             n1.button("", icon=":material/chevron_left:", key="calnav_ant", on_click=_mudar_mes, args=(-1,),

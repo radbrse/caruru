@@ -64,7 +64,12 @@ def test_calendario_destaca_dias_e_clique_troca_a_data():
     a, _ = _base_sem_pedido_hoje()
     at = _sessao()
     at.run()
+    # Fechado, a grade nem é montada (cliques no resto da tela ficam leves).
+    assert not any((getattr(w, 'key', None) or '').startswith('cald_') for w in at.button)
+    at.session_state['cal_aberto'] = True
+    at.run()
     chaves = {getattr(w, 'key', None) or '' for w in at.button}
+    assert any(k.startswith('cald_') for k in chaves)
     hoje = hoje_brasil()
     if a.month == hoje.month:
         assert f'cald_pend_{a.isoformat()}' in chaves
@@ -126,3 +131,91 @@ def test_tabela_antiga_ganha_coluna_congelado(ambiente, monkeypatch):
     df.loc[0, 'Congelado'] = True
     assert database.salvar_pedidos(df)
     assert bool(database.carregar_pedidos().iloc[0]['Congelado'])
+
+
+# ── Dados de antes da 21.10 (sem a coluna Congelado) ──────────────────────
+def _antigo(id_pedido, cliente, **extra):
+    """Pedido no formato gravado pela 21.9: 17 colunas, sem Congelado."""
+    return dict(ID_Pedido=id_pedido, Cliente=cliente, Caruru=1.0, Bobo=0.5, Valor=105.0,
+                Data=str(date.today() + timedelta(days=4)), Hora='10:30', Hora_Entrega='',
+                Status='🔴 Pendente', Pagamento='METADE', Contato='71999990000', Desconto=0.0,
+                Entrada=20.0, Observacoes='sem pimenta', Extra='True', Vegano='False', Delivery='True', **extra)
+
+
+def test_restaurar_copia_antiga_preserva_todos_os_campos(ambiente):
+    import database
+    antigos = pd.DataFrame([_antigo(1, 'Ana'), _antigo(2, 'Bia')])
+    assert 'Congelado' not in antigos.columns
+    ok, msg = database.restaurar_conjunto(antigos, pd.DataFrame([dict(Nome='Ana', Contato='', Observacoes='')]),
+                                          {'preco_base': 70.0})
+    assert ok, msg
+    df = database.carregar_pedidos()
+    assert list(df.ID_Pedido) == [1, 2]
+    p = df.iloc[0]
+    assert (p.Cliente, p.Caruru, p.Bobo, p.Valor, p.Entrada, p.Pagamento, p.Observacoes, p.Contato) == \
+        ('Ana', 1.0, 0.5, 105.0, 20.0, 'METADE', 'sem pimenta', '71999990000')
+    assert bool(p.Extra) and bool(p.Delivery) and not bool(p.Vegano) and not bool(p.Congelado)
+
+
+def test_copia_do_sheets_antiga_le_e_restaura(ambiente):
+    """Cópia em JSON gravada pela 21.9 (cabeçalho de 17 colunas) volta inteira."""
+    import json
+    import copias_sheets, database
+    pedidos = pd.DataFrame([_antigo(1, 'Ana')])
+    clientes = pd.DataFrame([dict(Nome='Ana', Contato='', Observacoes='')])
+    linhas = []
+    for tabela in (pedidos, clientes):
+        dados = tabela.fillna('').astype(str)
+        for row in [list(dados.columns), *dados.values.tolist()]:
+            linhas.append([json.dumps(row, ensure_ascii=False)])
+
+    class Aba:
+        def get(self, faixa):
+            return linhas
+
+    class Planilha:
+        def worksheet(self, nome):
+            return Aba()
+
+    meta = dict(slot=0, pedidos=1, clientes=1, hash=copias_sheets.resumo(linhas))
+    df_p, df_c = copias_sheets.ler(Planilha(), meta)
+    ok, msg = database.restaurar_conjunto(df_p, df_c, {'preco_base': 70.0})
+    assert ok, msg
+    p = database.carregar_pedidos().iloc[0]
+    assert p.Cliente == 'Ana' and p.Entrada == 20.0 and bool(p.Delivery) and not bool(p.Congelado)
+
+
+def test_importar_csv_antigo_sem_congelado(ambiente):
+    import io
+    import database
+    csv = pd.DataFrame([_antigo(5, 'Caio')]).to_csv(index=False).encode('utf-8')
+    arquivo = io.BytesIO(csv)
+    arquivo.name, arquivo.size = 'antigo.csv', len(csv)
+    ok, msg, df = database.importar_csv_externo(arquivo, 'Pedidos')
+    assert ok, msg
+    assert 'Congelado' in df.columns
+    assert not df['Congelado'].astype(str).str.lower().eq('true').any()
+
+
+def test_pedido_da_lixeira_antiga_volta_sem_perder_nada(ambiente):
+    """Item excluído na 21.9 (sem Congelado) é restaurado com todos os campos."""
+    import time
+    import banco, database
+    dados = _antigo(9, 'Dora')
+    if banco.ativo():
+        from psycopg.types.json import Jsonb
+        with banco.transacao() as cur:
+            cur.execute("insert into pedidos_lixeira (id_pedido, dados, motivo) values (%s, %s, %s)",
+                        (9, Jsonb(dados), 'teste'))
+    else:
+        database._gravar_lixeira_arquivo([dict(chave='k9', dados=dados, motivo='teste', quando=time.time())])
+    item = database.listar_lixeira()[0]
+    import streamlit as st
+    st.session_state.pedidos = database.carregar_pedidos()
+    ok, msg = database.restaurar_da_lixeira(item['chave'])
+    assert ok, msg
+    df = database.carregar_pedidos()
+    p = df[df.ID_Pedido == 9].iloc[0]
+    assert (p.Cliente, p.Valor, p.Entrada, p.Observacoes) == ('Dora', 105.0, 20.0, 'sem pimenta')
+    assert bool(p.Delivery) and not bool(p.Congelado)
+    assert 1 in set(df.ID_Pedido)  # o pedido que já existia continua lá
