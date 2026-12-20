@@ -9,10 +9,11 @@ Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Strea
 - **Congelado:** nova coluna `Congelado` (bool, 18ª de `COLUNAS_PEDIDOS`; ausente = False em CSV/Sheets antigos). No banco, `alter table pedidos add column if not exists congelado` no `ESQUEMA` (roda na primeira transação de cada processo). Marca neutra com ícone `floco` (`utils.get_congelado_badge`, dentro de `cliente_html`), caixa em Novo pedido e nos dois formulários de edição, filtro "Congelado"/"Fresco" no Gerenciar, `❄️ Congelado` no Telegram.
 - **Dia sem pedidos:** `dias_com_pedidos(df)` → `{data: (pedidos, a entregar)}` sem cancelados; `dia_mais_proximo` (o próximo; sem nenhum adiante, o último). Aviso azul com botão "Ver dd/mm" (`ir_dia_mais_proximo`).
 - **Atalhos:** `st.pills` `atalho_proximos_dias` com até 5 dias (de hoje em diante) que têm entregas pendentes; o valor volta a None depois do salto.
-- **Calendário:** expander com grade do mês (domingo primeiro). Cada dia é um botão terciário `cald_{sel|pend|feito|livre}[_hoje]_{iso}`; a cor vem do CSS em `ui.py` (azul = entregas pendentes, verde = tudo entregue, laranja = dia escolhido, contorno = hoje). As 7 colunas ficam lado a lado no celular (`.st-key-calendario`); setas e "Hoje" ficam em `.st-key-cal_topo`.
+- **Calendário:** expander com grade do mês (domingo primeiro), `key="cal_aberto"` e `on_change="rerun"`: fechado, a grade não é montada (são ~100 elementos; com ela sempre montada cada clique custava ~60 ms em vez de ~35 ms com 800 pedidos). Cada dia é um botão terciário `cald_{sel|pend|feito|livre}[_hoje]_{iso}`; a cor vem do CSS em `ui.py` (azul = entregas pendentes, verde = tudo entregue, laranja = dia escolhido, contorno = hoje). As 7 colunas ficam lado a lado no celular (`.st-key-calendario`); setas e "Hoje" ficam em `.st-key-cal_topo`.
 - Trocar o dia é sempre por callback (`_ir_para`, roda antes do `date_input` existir). O `date_input` (`data_pedidos_dia`) não recebe `value`: o dia vive só no `session_state`.
 - Novo pedido: Pagamento e Status numa linha; as quatro marcas em grade 2×2 (em quatro colunas cortavam o texto em telas médias).
-- Testes: `tests/test_pedidos_dia.py` (funções de dias, aviso, calendário, atalhos, Congelado, tabela antiga ganhando a coluna).
+- Testes: `tests/test_pedidos_dia.py` (funções de dias, aviso, calendário, atalhos, Congelado, tabela antiga ganhando a coluna) e dados de antes da 21.10, sem a coluna: cópia do Sheets, `restaurar_conjunto`, CSV importado e item da lixeira voltam com todos os campos.
+- Depois de publicar uma versão que muda colunas, Manage app → Reboot app: garante um processo só com o código novo (o `ESQUEMA` cria a coluna na primeira conexão).
 
 ## Estabilização 21.9 (17/12/2026)
 
