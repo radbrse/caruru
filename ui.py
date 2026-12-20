@@ -91,6 +91,31 @@ section[data-testid="stSidebar"]{background:linear-gradient(180deg,#C94308 0%,#A
 .login-topo svg{width:100%;max-width:300px;height:auto;margin-top:4px}
 .login-acesso{text-align:center;color:#2A1A12;font-weight:800;font-size:17px;margin:.9rem 0 0}
 .login-dica{text-align:center;color:#6B5A50;font-size:13.5px;margin:0}
+/* Calendário de pedidos: 7 colunas sempre lado a lado, inclusive no celular. */
+.st-key-calendario [data-testid="stHorizontalBlock"]{flex-wrap:nowrap!important;gap:4px!important}
+.st-key-calendario [data-testid="stColumn"]{flex:1 1 0!important;width:auto!important;min-width:0!important}
+/* Topo do calendário: setas e "Hoje" do tamanho do conteúdo, mês no meio sem quebrar. */
+.st-key-cal_topo [data-testid="stHorizontalBlock"]{flex-wrap:nowrap!important;gap:6px!important}
+.st-key-cal_topo [data-testid="stColumn"]{flex:0 0 auto!important;width:auto!important;min-width:0!important}
+.st-key-cal_topo [data-testid="stColumn"]:nth-child(2){flex:1 1 0!important}
+.cal-mes{text-align:center;font-weight:800;font-size:17px;white-space:nowrap}
+.cal-sem{text-align:center;font-size:12px;font-weight:700;color:#6B5A50;text-transform:uppercase}
+.cal-fora{min-height:36px}
+[class*="st-key-cald_"] button{min-height:36px;padding:0;border-radius:10px;font-weight:700;width:100%}
+[class*="st-key-cald_"] button *{color:inherit}
+[class*="st-key-cald_"] button:hover{filter:brightness(.94)}
+[class*="st-key-cald_pend_"] button,[class*="st-key-cald_pend_"] button:hover,[class*="st-key-cald_pend_"] button:focus{background:#E1ECFD;color:#1756B0}
+[class*="st-key-cald_feito_"] button,[class*="st-key-cald_feito_"] button:hover,[class*="st-key-cald_feito_"] button:focus{background:#E3F5E5;color:#1F6A2C}
+[class*="st-key-cald_livre_"] button,[class*="st-key-cald_livre_"] button:hover,[class*="st-key-cald_livre_"] button:focus{color:#9A8A80;font-weight:600}
+[class*="st-key-cald_sel_"] button,[class*="st-key-cald_sel_"] button:hover,[class*="st-key-cald_sel_"] button:focus{background:#C94308;color:#fff}
+[class*="st-key-cald_livre_"] button:hover{background:#F4E8DD}
+[class*="st-key-cald_"][class*="_hoje_"] button{box-shadow:inset 0 0 0 2px #C94308}
+.cal-legenda{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:13px;color:#6B5A50;margin-top:4px}
+.cal-legenda span{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:-8px;vertical-align:middle}
+.cal-legenda .pend{background:#E1ECFD;border:1px solid #1756B0}
+.cal-legenda .feito{background:#E3F5E5;border:1px solid #1F6A2C}
+.cal-legenda .hoje{box-shadow:inset 0 0 0 2px #C94308}
+.cal-legenda em{font-style:normal;margin-left:auto}
 @media (max-width:640px){
   [class*="st-key-linha_"] [data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:.35rem .75rem}
   [class*="st-key-linha_"] [data-testid="stColumn"]{width:auto!important;flex:0 1 auto!important;min-width:0!important}

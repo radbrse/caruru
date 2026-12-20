@@ -55,7 +55,7 @@ OPCOES_PAGAMENTO = ["PAGO", "NÃO PAGO", "METADE"]
 COLUNAS_PEDIDOS = [
     "ID_Pedido", "Cliente", "Caruru", "Bobo", "Valor", "Data", "Hora",
     "Hora_Entrega", "Status", "Pagamento", "Contato", "Desconto", "Entrada",
-    "Observacoes", "Extra", "Vegano", "Delivery",
+    "Observacoes", "Extra", "Vegano", "Delivery", "Congelado",
 ]
 # Colunas que DEVEM existir num CSV importado (mínimo aceito).
 COLUNAS_PEDIDOS_OBRIGATORIAS = [
@@ -69,10 +69,11 @@ COLUNAS_PEDIDOS_OPCIONAIS_DEFAULTS = {
     "Extra": "False",
     "Vegano": "False",
     "Delivery": "False",
+    "Congelado": "False",
 }
 
 PRECO_BASE = 70.0
-VERSAO = "21.9"
+VERSAO = "21.10"
 MAX_BACKUP_FILES = 5
 CACHE_TIMEOUT = 60
 

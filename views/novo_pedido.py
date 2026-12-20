@@ -177,17 +177,18 @@ def render():
         _PAGAMENTO_DISPLAY = ["💳 SELECIONAR", "✅ PAGO", "❌ NÃO PAGO", "🔸 METADE"]
         _PAGAMENTO_VALOR  = {"💳 SELECIONAR": None, "✅ PAGO": "PAGO", "❌ NÃO PAGO": "NÃO PAGO", "🔸 METADE": "METADE"}
 
-        c6, c7, c8, c9, c10 = st.columns([2, 2, 1, 1, 1])
+        c6, c7 = st.columns(2)
         with c6:
             pg_display = st.selectbox("💳 Pagamento", _PAGAMENTO_DISPLAY, key=f"np_pagamento_{_v}")
         with c7:
             stt = st.selectbox("📊 Status", OPCOES_STATUS, key=f"np_status_{_v}")
+        c8, c9 = st.columns(2)
         with c8:
             eh_extra = st.checkbox("⚡ Extra", help="Pedido fora da programação habitual", key=f"np_extra_{_v}")
+            eh_delivery = st.checkbox("🛵 Delivery", help="Pedido será entregue (em vez de retirada)", key=f"np_delivery_{_v}")
         with c9:
             eh_vegano = st.checkbox("🌿 Vegano", help="Pedido sem ingredientes de origem animal", key=f"np_vegano_{_v}")
-        with c10:
-            eh_delivery = st.checkbox("🛵 Delivery", help="Pedido será entregue (em vez de retirada)", key=f"np_delivery_{_v}")
+            eh_congelado = st.checkbox("❄️ Congelado", help="Pedido entregue congelado", key=f"np_congelado_{_v}")
 
         # Botão de salvar
         submitted = st.form_submit_button("💾 SALVAR PEDIDO", use_container_width=True, type="primary")
@@ -214,7 +215,8 @@ def render():
                     'observacoes': obs,
                     'extra': eh_extra,
                     'vegano': eh_vegano,
-                    'delivery': eh_delivery
+                    'delivery': eh_delivery,
+                    'congelado': eh_congelado,
                 }
                 st.rerun()
 

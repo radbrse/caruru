@@ -115,6 +115,7 @@ def confirmar_data_pedido():
                 extra=pedido_temp.get('extra', False),
                 vegano=pedido_temp.get('vegano', False),
                 delivery=pedido_temp.get('delivery', False),
+                congelado=pedido_temp.get('congelado', False),
                 entrada=pedido_temp.get('entrada', 0.0)
             )
 

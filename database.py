@@ -441,6 +441,9 @@ def _normalizar_pedidos(df):
     df["Delivery"] = df["Delivery"].apply(
         lambda x: str(x).strip().lower() in ('true', '1') if pd.notna(x) and str(x).strip() not in ('', 'nan') else False
     )
+    df["Congelado"] = df["Congelado"].apply(
+        lambda x: str(x).strip().lower() in ('true', '1') if pd.notna(x) and str(x).strip() not in ('', 'nan') else False
+    )
 
     invalid_payment = ~df['Pagamento'].isin(OPCOES_PAGAMENTO)
     if invalid_payment.any():
@@ -500,7 +503,7 @@ def _serializar_pedidos(df):
     if 'Entrada' not in salvar.columns:
         salvar['Entrada'] = 0.0
     salvar['Entrada'] = pd.to_numeric(salvar['Entrada'], errors='coerce').fillna(0.0)
-    for coluna in ('Extra', 'Vegano', 'Delivery'):
+    for coluna in ('Extra', 'Vegano', 'Delivery', 'Congelado'):
         if coluna not in salvar.columns:
             salvar[coluna] = "False"
         salvar[coluna] = salvar[coluna].apply(_texto_logico)

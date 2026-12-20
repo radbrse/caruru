@@ -29,7 +29,7 @@ COLUNAS = {
     "Valor": "valor", "Data": "data", "Hora": "hora", "Hora_Entrega": "hora_entrega",
     "Status": "status", "Pagamento": "pagamento", "Contato": "contato",
     "Desconto": "desconto", "Entrada": "entrada", "Observacoes": "observacoes",
-    "Extra": "extra", "Vegano": "vegano", "Delivery": "delivery",
+    "Extra": "extra", "Vegano": "vegano", "Delivery": "delivery", "Congelado": "congelado",
 }
 COLUNAS_HISTORICO = ["Timestamp", "Tipo", "ID_Pedido", "Campo", "Valor_Antigo", "Valor_Novo"]
 
@@ -58,6 +58,8 @@ create table if not exists pedidos (
     delivery boolean not null default false,
     constraint entrada_ate_valor check (entrada <= valor + 0.01)
 );
+-- 21.10: marca Congelado (bases criadas antes ganham a coluna, falsa para todos).
+alter table pedidos add column if not exists congelado boolean not null default false;
 create table if not exists clientes (
     ordem integer primary key,
     nome text not null,
@@ -420,7 +422,7 @@ def _linha_pedido(row):
         _texto(row.get("Hora_Entrega", "")), _texto(row["Status"]), _texto(row["Pagamento"]),
         _texto(row["Contato"]), _numero(row["Desconto"]), _numero(row.get("Entrada", 0)),
         _texto(row["Observacoes"]), _logico(row.get("Extra")), _logico(row.get("Vegano")),
-        _logico(row.get("Delivery")),
+        _logico(row.get("Delivery")), _logico(row.get("Congelado")),
     )
 
 

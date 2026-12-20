@@ -30,6 +30,7 @@ _CARACTERISTICAS = {
     "Delivery": ('Delivery', True), "Retirada": ('Delivery', False),
     "Vegano": ('Vegano', True), "Não vegano": ('Vegano', False),
     "Extra": ('Extra', True), "Convencional": ('Extra', False),
+    "Congelado": ('Congelado', True), "Fresco": ('Congelado', False),
 }
 
 _ORDENS = {
@@ -258,6 +259,11 @@ def _acoes_do_pedido(pedido):
                         value=bool(pedido_atual.get('Delivery', False)),
                         key=f"delivery_edit_all_{id_em_edicao}"
                     )
+                    novo_congelado = st.checkbox(
+                        "Congelado",
+                        value=bool(pedido_atual.get('Congelado', False)),
+                        key=f"congelado_edit_all_{id_em_edicao}"
+                    )
 
                 # Botões
                 col_e10, col_e11, col_e12 = st.columns([2, 2, 1])
@@ -277,7 +283,7 @@ def _acoes_do_pedido(pedido):
                                   Bobo=novo_bobo, Desconto=novo_desconto, Entrada=novo_entrada,
                                   Pagamento=novo_pagamento, Status=novo_status,
                                   Observacoes=novas_obs, Extra=novo_extra,
-                                  Vegano=novo_vegano, Delivery=novo_delivery)
+                                  Vegano=novo_vegano, Delivery=novo_delivery, Congelado=novo_congelado)
                     if alterar_hora_entrega and nova_hora_entrega is not None:
                         campos['Hora_Entrega'] = nova_hora_entrega
                     ok, mensagem = atualizar_pedido(id_em_edicao, campos)

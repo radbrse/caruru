@@ -333,6 +333,10 @@ def get_vegano_badge(vegano):
     """Marca de pedido vegano (verde)."""
     return _marca("Vegano", "folha", _NEUTRO) if vegano else ""
 
+def get_congelado_badge(congelado):
+    """Marca de pedido congelado (neutra, ícone de floco)."""
+    return _marca("Congelado", "floco", _NEUTRO) if congelado else ""
+
 def get_delivery_badge(delivery):
     """Marca de pedido com delivery (azul)."""
     return _marca("Delivery", "moto", _NEUTRO) if delivery else ""
@@ -382,8 +386,9 @@ def descrever_itens(pedido):
 
 def cliente_html(pedido, meta):
     """Célula do cliente nas listas de pedidos: linha curta (só no celular), nome,
-    itens em kg e marcas neutras (Delivery, Vegano, Extra, Obs.)."""
-    marcas = (get_delivery_badge(pedido.get('Delivery', False)) + get_vegano_badge(pedido.get('Vegano', False))
+    itens em kg e marcas neutras (Delivery, Congelado, Vegano, Extra, Obs.)."""
+    marcas = (get_delivery_badge(pedido.get('Delivery', False))
+              + get_congelado_badge(pedido.get('Congelado', False)) + get_vegano_badge(pedido.get('Vegano', False))
               + get_extra_badge(pedido.get('Extra', False)) + get_obs_icon(pedido.get('Observacoes', '')))
     return (f'<div class="cli"><span class="meta">{meta}</span>'
             f'<strong>{safe_html(pedido["Cliente"])}</strong><small>{safe_html(descrever_itens(pedido))}</small>'

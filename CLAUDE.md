@@ -1,8 +1,18 @@
 # Cantinho do Caruru — Documentação Técnica
 
-Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.9**.
+Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.10**.
 
 ---
+
+## Pedidos do dia 21.10 (19/12/2026)
+
+- **Congelado:** nova coluna `Congelado` (bool, 18ª de `COLUNAS_PEDIDOS`; ausente = False em CSV/Sheets antigos). No banco, `alter table pedidos add column if not exists congelado` no `ESQUEMA` (roda na primeira transação de cada processo). Marca neutra com ícone `floco` (`utils.get_congelado_badge`, dentro de `cliente_html`), caixa em Novo pedido e nos dois formulários de edição, filtro "Congelado"/"Fresco" no Gerenciar, `❄️ Congelado` no Telegram.
+- **Dia sem pedidos:** `dias_com_pedidos(df)` → `{data: (pedidos, a entregar)}` sem cancelados; `dia_mais_proximo` (o próximo; sem nenhum adiante, o último). Aviso azul com botão "Ver dd/mm" (`ir_dia_mais_proximo`).
+- **Atalhos:** `st.pills` `atalho_proximos_dias` com até 5 dias (de hoje em diante) que têm entregas pendentes; o valor volta a None depois do salto.
+- **Calendário:** expander com grade do mês (domingo primeiro). Cada dia é um botão terciário `cald_{sel|pend|feito|livre}[_hoje]_{iso}`; a cor vem do CSS em `ui.py` (azul = entregas pendentes, verde = tudo entregue, laranja = dia escolhido, contorno = hoje). As 7 colunas ficam lado a lado no celular (`.st-key-calendario`); setas e "Hoje" ficam em `.st-key-cal_topo`.
+- Trocar o dia é sempre por callback (`_ir_para`, roda antes do `date_input` existir). O `date_input` (`data_pedidos_dia`) não recebe `value`: o dia vive só no `session_state`.
+- Novo pedido: Pagamento e Status numa linha; as quatro marcas em grade 2×2 (em quatro colunas cortavam o texto em telas médias).
+- Testes: `tests/test_pedidos_dia.py` (funções de dias, aviso, calendário, atalhos, Congelado, tabela antiga ganhando a coluna).
 
 ## Estabilização 21.9 (17/12/2026)
 
