@@ -11,6 +11,7 @@ from reportlab.lib import colors
 
 from config import logger, agora_brasil, CHAVE_PIX, obter_preco_base
 from utils import formatar_valor_br
+from telegram_format import kg
 
 # ==============================================================================
 # PDF GENERATOR
@@ -118,6 +119,7 @@ def gerar_relatorio_pdf(df_filtrado, titulo_relatorio):
         total = 0
         total_caruru = 0
         total_bobo = 0
+        cancelados = 0
 
         for _, row in df_filtrado.iterrows():
             if y < 60:
@@ -137,17 +139,20 @@ def gerar_relatorio_pdf(df_filtrado, titulo_relatorio):
             p.drawString(20, y, str(row.get('ID_Pedido', '')))
             p.drawString(45, y, d_s)
             p.drawString(85, y, str(row.get('Cliente', ''))[:24])
-            p.drawString(235, y, f"{int(row.get('Caruru', 0))}kg")
-            p.drawString(270, y, f"{int(row.get('Bobo', 0))}kg")
+            p.drawString(235, y, f"{kg(row.get('Caruru', 0))}kg")
+            p.drawString(270, y, f"{kg(row.get('Bobo', 0))}kg")
             valor_formatado = f"{row.get('Valor', 0):.2f}".replace(".", ",")
             p.drawString(310, y, valor_formatado)
             p.drawString(370, y, st_cl)
             p.drawString(440, y, str(row.get('Pagamento', ''))[:10])
             p.drawString(515, y, h_s)
 
-            total += row.get('Valor', 0)
-            total_caruru += row.get('Caruru', 0)
-            total_bobo += row.get('Bobo', 0)
+            if "Cancelado" in str(row['Status']):  # listado, mas fora dos totais
+                cancelados += 1
+            else:
+                total += row.get('Valor', 0)
+                total_caruru += row.get('Caruru', 0)
+                total_bobo += row.get('Bobo', 0)
             y -= 12
 
         p.line(20, y, 570, y)
@@ -155,9 +160,9 @@ def gerar_relatorio_pdf(df_filtrado, titulo_relatorio):
         total_formatado = f"{total:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
         p.drawString(310, y - 20, f"TOTAL GERAL: R$ {total_formatado}")
         p.setFont("Helvetica-Bold", 9)
-        p.drawString(20, y - 20, f"Pedidos: {len(df_filtrado)}")
-        p.drawString(20, y - 35, f"Caruru: {int(total_caruru)} kg")
-        p.drawString(20, y - 50, f"Bobó: {int(total_bobo)} kg")
+        p.drawString(20, y - 20, f"Pedidos: {len(df_filtrado) - cancelados}" + (f" (+{cancelados} cancelado(s) fora dos totais)" if cancelados else ""))
+        p.drawString(20, y - 35, f"Caruru: {kg(total_caruru)} kg")
+        p.drawString(20, y - 50, f"Bobó: {kg(total_bobo)} kg")
 
         p.setFont("Helvetica-Oblique", 8)
         p.drawString(20, 30, f"Gerado em: {agora_brasil().strftime('%d/%m/%Y %H:%M')}")
@@ -266,14 +271,19 @@ def _valor_por_extenso(valor: float) -> str:
         return partes
 
     try:
-        reais = int(round(valor))
-        centavos = round((valor - int(valor)) * 100)
+        # Em centavos inteiros: arredondar os reais à parte transformava 69,90 em 70 e 90.
+        reais, centavos = divmod(int(round(float(valor) * 100)), 100)
     except Exception:
         return ""
 
     if reais == 0 and centavos == 0:
         return "ZERO REAIS"
 
+    g_c = f"{' E '.join(_grupo(centavos))} {'CENTAVO' if centavos == 1 else 'CENTAVOS'}"
+    if reais == 0:
+        return g_c
+
+    total_int = reais
     partes = []
     if reais >= 1000:
         m = reais // 1000
@@ -283,12 +293,10 @@ def _valor_por_extenso(valor: float) -> str:
     if reais > 0:
         partes.extend(_grupo(reais))
 
-    total_int = int(round(valor))
     result = f"{' E '.join(partes)} {'REAL' if total_int == 1 else 'REAIS'}"
 
     if centavos > 0:
-        g_c = _grupo(centavos)
-        result += f" E {' E '.join(g_c)} {'CENTAVO' if centavos == 1 else 'CENTAVOS'}"
+        result += f" E {g_c}"
 
     return result
 

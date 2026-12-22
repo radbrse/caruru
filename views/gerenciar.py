@@ -13,11 +13,14 @@ from config import (
 from database import salvar_pedidos, carregar_pedidos
 from financeiro import resumo_pagamento, totais_financeiros
 from integridade import nome_busca
-from pedidos import atualizar_pedido, excluir_pedido, pedir_exclusao, foto_exclusao, esquecer_exclusao
+from pedidos import (atualizar_pedido, excluir_pedido, pedir_exclusao, foto_exclusao, esquecer_exclusao,
+                     foto_edicao, esquecer_edicao, campos_alterados, fechar_por_conflito, mostrar_conflito,
+                     MUDOU_EM_OUTRA_SESSAO)
+from telegram_format import kg
 from ui import cabecalho, cartao, zebra, paginar, mostrar_mais
 from utils import (
     formatar_valor_br, get_status_badge, get_pagamento_badge, get_saldo_html, get_whatsapp_link, gerar_link_whatsapp,
-    cliente_html, descrever_itens
+    cliente_html, descrever_itens, campo_kg
 )
 
 _DIAS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
@@ -120,6 +123,7 @@ def _linha(pedido, n):
                 st.rerun()
             if a2.button("", icon=":material/edit:", key=f"edit_all_{pid}", help="Editar", type="tertiary"):
                 aberto = st.session_state.get('pedido_em_edicao_id') == pid
+                esquecer_edicao('gerenciar')
                 st.session_state['pedido_em_edicao_id'] = None if aberto else pid
                 st.rerun()
     _acoes_do_pedido(pedido)
@@ -151,6 +155,8 @@ def _acoes_do_pedido(pedido):
                 st.session_state[f"visualizar_all_{pid}"] = False
                 st.rerun()
 
+    mostrar_conflito(pid, 'gerenciar')
+
     # Expander para edição - NOVA ABORDAGEM com ID único
     if st.session_state.get('pedido_em_edicao_id') == int(pedido['ID_Pedido']):
         with st.expander(f"Editar pedido #{pid}", expanded=True, icon=":material/edit:"):
@@ -160,20 +166,24 @@ def _acoes_do_pedido(pedido):
             if _match.empty:
                 st.warning(f"Pedido #{id_em_edicao} não está mais disponível (pode ter sido excluído ou sincronizado).")
                 st.session_state['pedido_em_edicao_id'] = None
+                esquecer_edicao('gerenciar')
                 st.stop()
-            pedido_atual = _match.iloc[0]
+            pedido_atual = foto_edicao(id_em_edicao, 'gerenciar')
+            if not pedido_atual.equals(_match.iloc[0]):
+                st.warning("Este pedido mudou depois que você abriu a edição (outro aparelho ou outra tela). "
+                           "Só os campos que você alterar serão gravados.", icon=":material/sync_problem:")
 
             with st.form(f"form_edit_all_{id_em_edicao}"):
                 
                 # Cliente e contato
                 col_e1, col_e2 = st.columns(2)
                 with col_e1:
-                    clientes_lista = sorted(st.session_state.clientes['Nome'].astype(str).unique().tolist())
-                    try:
-                        idx_cliente = clientes_lista.index(pedido_atual['Cliente']) if pedido_atual['Cliente'] in clientes_lista else 0
-                    except Exception:
-                        idx_cliente = 0
-                    novo_cliente = st.selectbox("Cliente", clientes_lista, index=idx_cliente)
+                    # O nome do pedido pode não ser idêntico ao do cadastro ("Joao" / "João"):
+                    # ele entra na lista, senão a tela escolheria outro cliente sozinha.
+                    nome_no_pedido = str(pedido_atual['Cliente'])
+                    clientes_lista = sorted({*st.session_state.clientes['Nome'].astype(str), nome_no_pedido})
+                    novo_cliente = st.selectbox("Cliente", clientes_lista, index=clientes_lista.index(nome_no_pedido),
+                                                help="Ao trocar o cliente, o telefone do pedido passa a ser o do cadastro dele.")
                 with col_e2:
                     novo_contato = st.text_input("Contato", value=str(pedido_atual['Contato']))
 
@@ -196,9 +206,9 @@ def _acoes_do_pedido(pedido):
 
                 col_e5, col_e6, col_e7 = st.columns(3)
                 with col_e5:
-                    novo_caruru = st.number_input("Caruru (kg)", min_value=0, max_value=999, value=_int_seguro(pedido_atual['Caruru']))
+                    novo_caruru = st.number_input("Caruru (kg)", **campo_kg(pedido_atual['Caruru']))
                 with col_e6:
-                    novo_bobo = st.number_input("Bobó (kg)", min_value=0, max_value=999, value=_int_seguro(pedido_atual['Bobo']))
+                    novo_bobo = st.number_input("Bobó (kg)", **campo_kg(pedido_atual['Bobo']))
                 with col_e7:
                     novo_desconto = st.number_input("Desconto (%)", min_value=0, max_value=100, value=min(_int_seguro(pedido_atual['Desconto']), 100))
 
@@ -284,18 +294,24 @@ def _acoes_do_pedido(pedido):
                                   Pagamento=novo_pagamento, Status=novo_status,
                                   Observacoes=novas_obs, Extra=novo_extra,
                                   Vegano=novo_vegano, Delivery=novo_delivery, Congelado=novo_congelado)
+                    campos = campos_alterados(pedido_atual, campos)
                     if alterar_hora_entrega and nova_hora_entrega is not None:
                         campos['Hora_Entrega'] = nova_hora_entrega
-                    ok, mensagem = atualizar_pedido(id_em_edicao, campos)
+                    ok, mensagem = (atualizar_pedido(id_em_edicao, campos, esperado=pedido_atual) if campos
+                                    else (True, "Nada mudou no pedido."))
                     if ok:
                         st.session_state['pedido_em_edicao_id'] = None
+                        esquecer_edicao('gerenciar')
                         st.toast(mensagem, icon=":material/check_circle:")
                         st.rerun()
                     else:
+                        if MUDOU_EM_OUTRA_SESSAO in mensagem:
+                            fechar_por_conflito(id_em_edicao, 'gerenciar', 'pedido_em_edicao_id', mensagem)
                         st.error(mensagem)
 
                 if cancelar:
                     st.session_state['pedido_em_edicao_id'] = None  # Fecha edição
+                    esquecer_edicao('gerenciar')
                     st.rerun()
 
                 if excluir:
@@ -395,8 +411,8 @@ def render():
             k1, k2, k3, k4 = st.columns(4)
             k1.markdown(cartao('sacola', 'laranja', len(ativos), "Pedidos a entregar",
                                f"{n_cancel} cancelado(s)" if n_cancel else ""), unsafe_allow_html=True)
-            k2.markdown(cartao('panela', 'neutro', f"{int(ativos['Caruru'].sum())} kg", "de caruru"), unsafe_allow_html=True)
-            k3.markdown(cartao('panela', 'neutro', f"{int(ativos['Bobo'].sum())} kg", "de bobó"), unsafe_allow_html=True)
+            k2.markdown(cartao('panela', 'neutro', f"{kg(ativos['Caruru'].sum())} kg", "de caruru"), unsafe_allow_html=True)
+            k3.markdown(cartao('panela', 'neutro', f"{kg(ativos['Bobo'].sum())} kg", "de bobó"), unsafe_allow_html=True)
             k4.markdown(cartao('R$', 'verde', _reais(faturamento), "Total",
                                f"{formatar_valor_br(a_receber)} a receber" if a_receber > 0 else "Tudo recebido",
                                'vermelho' if a_receber > 0 else 'verde'), unsafe_allow_html=True)
@@ -428,9 +444,9 @@ def render():
                     _total, _recebido, saldo = resumo_pagamento(d)
                     msg = f"Olá, {sel_cli}! 🦐\n\nSeu pedido:\n"
                     if d['Caruru'] > 0:
-                        msg += f"• {int(d['Caruru'])} kg de caruru\n"
+                        msg += f"• {kg(d['Caruru'])} kg de caruru\n"
                     if d['Bobo'] > 0:
-                        msg += f"• {int(d['Bobo'])} kg de bobó\n"
+                        msg += f"• {kg(d['Bobo'])} kg de bobó\n"
                     msg += f"\n💵 Total: {formatar_valor_br(d['Valor'])}"
                     if saldo > 0:
                         if saldo < d['Valor']:

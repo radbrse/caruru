@@ -21,6 +21,7 @@ from database import (
 from sheets import sincronizar_automaticamente
 from storage import transacional
 from financeiro import preco_contratado
+from telegram_format import _num
 
 # ==============================================================================
 # CRUD DE PEDIDOS
@@ -122,9 +123,87 @@ def criar_pedido(cliente, caruru, bobo, data, hora, status, pagamento, contato, 
 
     return nid, [], avisos
 
+# ── Edição: o formulário trabalha sobre uma foto do pedido ────────────────────
+MUDOU_EM_OUTRA_SESSAO = 'mudou em outra sessão'
+
+
+def foto_edicao(id_pedido, tela):
+    """Pedido como estava quando a edição abriu nesta tela.
+
+    A sessão se atualiza a cada clique (app._atualizar_se_mudou); sem a foto, o
+    formulário aberto regravaria valores antigos por cima do que outro aparelho
+    acabou de salvar (um pagamento, por exemplo).
+    """
+    chave = f"foto_edicao_{tela}"
+    foto = st.session_state.get(chave)
+    if foto is None or int(foto['ID_Pedido']) != int(id_pedido):
+        df = st.session_state.pedidos
+        foto = df[df['ID_Pedido'] == id_pedido].iloc[0].copy()
+        st.session_state[chave] = foto
+    return foto
+
+
+def esquecer_edicao(tela):
+    st.session_state.pop(f"foto_edicao_{tela}", None)
+
+
+def fechar_por_conflito(id_pedido, tela, flag, mensagem):
+    """Outro aparelho gravou o mesmo campo: fecha a edição e redesenha a tela.
+
+    O redesenho sem o formulário é o que descarta os valores digitados; sem ele, a
+    edição reaberta voltaria com o texto antigo em cima dos dados atuais.
+    """
+    esquecer_edicao(tela)
+    st.session_state[flag] = None
+    st.session_state[f"conflito_{tela}"] = (int(id_pedido), mensagem)
+    st.rerun()
+
+
+def mostrar_conflito(id_pedido, tela):
+    pid, mensagem = st.session_state.get(f"conflito_{tela}") or (None, "")
+    if pid == int(id_pedido):
+        del st.session_state[f"conflito_{tela}"]
+        st.error(mensagem)
+
+
+def _vazio(valor):
+    return valor is None or (not isinstance(valor, str) and pd.isna(valor))
+
+
+def _mesmo_valor(campo, a, b):
+    if campo in ("Caruru", "Bobo", "Desconto", "Entrada"):
+        return abs(_num(a) - _num(b)) < 0.005
+    if campo in ("Extra", "Vegano", "Delivery", "Congelado"):
+        return bool(a) == bool(b)
+    if campo in ("Hora", "Hora_Entrega") and hasattr(a, 'strftime') and hasattr(b, 'strftime'):
+        return a.strftime('%H:%M') == b.strftime('%H:%M')
+    if _vazio(a) or _vazio(b):
+        return ('' if _vazio(a) else str(a)) == ('' if _vazio(b) else str(b))
+    return str(a) == str(b)
+
+
+def campos_alterados(foto, campos):
+    """Só o que a pessoa mudou no formulário em relação à foto."""
+    return {c: v for c, v in campos.items() if not _mesmo_valor(c, foto.get(c), v)}
+
+
+def _contato_do_cadastro(nome):
+    """Telefone do cliente no cadastro; None se ele não está cadastrado."""
+    from integridade import nome_busca
+    clientes = carregar_clientes()
+    achados = clientes[clientes['Nome'].map(nome_busca) == nome_busca(nome)]
+    if len(achados) > 1:
+        achados = achados[achados['Nome'].str.strip() == str(nome).strip()]
+    return limpar_telefone(achados.iloc[0]['Contato']) if len(achados) == 1 else None
+
+
 @transacional
-def atualizar_pedido(id_pedido, campos_atualizar):
-    """Atualiza pedido existente."""
+def atualizar_pedido(id_pedido, campos_atualizar, esperado=None):
+    """Atualiza pedido existente.
+
+    `esperado` é a foto de quando a edição abriu (foto_edicao): se um campo que está
+    sendo gravado mudou desde então, nada é gravado. Sem ela, compara com a sessão.
+    """
     try:
         df = carregar_pedidos().copy(deep=True)
         mask = df['ID_Pedido'] == id_pedido
@@ -137,15 +216,26 @@ def atualizar_pedido(id_pedido, campos_atualizar):
         alteracoes = []
         original = df.loc[idx].copy()
         # Formulário aberto antes de outra edição do mesmo campo: não sobrescrever.
-        anterior_sessao = st.session_state.pedidos
-        anterior_sessao = anterior_sessao[anterior_sessao.ID_Pedido == id_pedido]
-        if not anterior_sessao.empty:
-            anterior = anterior_sessao.iloc[0]
+        anterior = esperado
+        if anterior is None:
+            anterior_sessao = st.session_state.pedidos
+            anterior_sessao = anterior_sessao[anterior_sessao.ID_Pedido == id_pedido]
+            anterior = None if anterior_sessao.empty else anterior_sessao.iloc[0]
+        if anterior is not None:
             for campo, novo in campos_atualizar.items():
                 if campo not in original.index:
                     return False, f'Campo inválido: {campo}'
                 if str(anterior.get(campo)) != str(original[campo]) and str(novo) != str(original[campo]):
-                    return False, f'Pedido #{id_pedido} mudou em outra sessão. Recarregue os dados antes de editar.'
+                    return False, f'Pedido #{id_pedido} {MUDOU_EM_OUTRA_SESSAO}. Nada foi gravado: abra a edição de novo para ver os dados atuais.'
+
+        # Trocou o cliente e não digitou outro telefone: vale o do novo cliente. O do
+        # anterior não pode ficar no pedido nem ir para o cadastro de quem entrou.
+        novo_nome = str(campos_atualizar.get('Cliente', original['Cliente'])).strip()
+        if novo_nome != str(original['Cliente']).strip() and _mesmo_valor(
+                'Contato', campos_atualizar.get('Contato', original['Contato']), original['Contato']):
+            contato_cadastro = _contato_do_cadastro(novo_nome)
+            if contato_cadastro is not None:
+                campos_atualizar['Contato'] = contato_cadastro
 
         # Força object dtype em colunas com tipos Python nativos antes de .at[] assignments
         # (pandas 2.x + Python 3.13 rejeita atribuição de datetime.date/time com dtype inferido)
@@ -184,6 +274,10 @@ def atualizar_pedido(id_pedido, campos_atualizar):
                     valor = "NÃO PAGO"
 
             df.at[idx, campo] = valor
+
+        if any(c in campos_atualizar for c in ("Caruru", "Bobo")) and \
+                _num(df.at[idx, 'Caruru']) + _num(df.at[idx, 'Bobo']) <= 0:
+            return False, '❌ Pedido deve ter pelo menos 1 item (Caruru ou Bobó).'
 
         if any(c in campos_atualizar and float(original[c]) != float(df.at[idx, c]) for c in ["Caruru", "Bobo", "Desconto"]):
             preco = preco_contratado(original)
@@ -231,7 +325,6 @@ def atualizar_pedido(id_pedido, campos_atualizar):
         logger.error(f"Erro atualizar pedido: {e}")
         return False, f"❌ Erro ao atualizar: {e}"
 
-@transacional
 def _chave_foto(id_pedido):
     return f"foto_exclusao_{int(id_pedido)}"
 
@@ -260,6 +353,7 @@ def esquecer_exclusao(id_pedido, flag=None):
         st.session_state.pop(flag, None)
 
 
+@transacional
 def excluir_pedido(id_pedido, motivo="", esperado=None):
     """Exclui pedido com registro.
 

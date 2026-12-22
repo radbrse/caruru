@@ -28,6 +28,12 @@ def _num(valor) -> float:
     return 0.0 if v != v else v  # v != v é True apenas para NaN
 
 
+def kg(valor) -> str:
+    """Quilos sem perder a fração: 2.0 → '2', 1.5 → '1,5'."""
+    texto = f"{_num(valor):.2f}".rstrip("0").rstrip(".")
+    return (texto or "0").replace(".", ",")
+
+
 def brl(valor) -> str:
     """Formata valor em reais no padrão brasileiro (R$ 1.234,56)."""
     v = _num(valor)
@@ -86,22 +92,22 @@ def formatar_mensagem(pedidos, data_alvo: date, rotulo_data: str = "Pedidos") ->
             f"📭 Nenhum pedido cadastrado para esta data."
         )
 
-    total_caruru = sum(int(_num(p.get("Caruru"))) for p in pedidos)
-    total_bobo   = sum(int(_num(p.get("Bobo"))) for p in pedidos)
+    total_caruru = sum(_num(p.get("Caruru")) for p in pedidos)
+    total_bobo   = sum(_num(p.get("Bobo")) for p in pedidos)
     total_valor  = sum(_num(p.get("Valor")) for p in pedidos)
     total_pendente = sum(calcular_falta(p.get("Pagamento"), p.get("Valor"), p.get("Entrada")) for p in pedidos)
 
     linhas = []
     for p in pedidos:
         nome = str(p.get("Cliente", "?")).strip().title()
-        qc = int(_num(p.get("Caruru")))
-        qb = int(_num(p.get("Bobo")))
+        qc = _num(p.get("Caruru"))
+        qb = _num(p.get("Bobo"))
 
         itens = []
         if qc:
-            itens.append(f"{qc} kg de Caruru")
+            itens.append(f"{kg(qc)} kg de Caruru")
         if qb:
-            itens.append(f"{qb} kg de Bobó")
+            itens.append(f"{kg(qb)} kg de Bobó")
 
         hora = str(p.get("Hora", "")).strip()
         hora_fmt = hora[:5] if hora and hora != "nan" and len(hora) >= 5 else hora
@@ -137,7 +143,7 @@ def formatar_mensagem(pedidos, data_alvo: date, rotulo_data: str = "Pedidos") ->
         f"🍛 Cantinho do Caruru\n\n"
         f"📅 {rotulo_data}: {data_fmt}\n\n"
         f"📦 {len(pedidos)} pedido(s)\n"
-        f"🥘 Caruru: {total_caruru} kg  |  🦐 Bobó: {total_bobo} kg\n"
+        f"🥘 Caruru: {kg(total_caruru)} kg  |  🦐 Bobó: {kg(total_bobo)} kg\n"
         f"💰 Total: {brl(total_valor)}\n"
         + (f"💸 A receber: {brl(total_pendente)}\n" if total_pendente > 0 else "")
         + "\n👥 Clientes:\n" + "\n\n".join(linhas)
