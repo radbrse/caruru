@@ -367,16 +367,22 @@ def get_whatsapp_link(contato, texto=""):
 
     return f'<a href="https://wa.me/{numero_limpo}" target="_blank" style="color: #25D366; text-decoration: none; font-weight: 600;">📱 {texto}</a>'
 
+def campo_kg(valor):
+    """Argumentos do number_input de quilos: inteiro, ou meio em meio quilo quando o
+    pedido já tem fração (importado), para a edição não arredondar sozinha."""
+    from telegram_format import _num
+    v = min(max(_num(valor), 0.0), 999.0)
+    if v == int(v):
+        return dict(min_value=0, max_value=999, step=1, value=int(v))
+    return dict(min_value=0.0, max_value=999.0, step=0.5, value=v, format="%.2f")
+
+
 def descrever_itens(pedido):
     """'2 kg de caruru e 1 kg de bobó', com o desconto quando houver."""
-    def _kg(campo):
-        try:
-            return int(float(pedido.get(campo, 0) or 0))
-        except (TypeError, ValueError):
-            return 0
-    caruru, bobo = _kg('Caruru'), _kg('Bobo')
-    texto = " e ".join(i for i in (f"{caruru} kg de caruru" if caruru else "",
-                                   f"{bobo} kg de bobó" if bobo else "") if i) or "Sem itens"
+    from telegram_format import kg
+    caruru, bobo = kg(pedido.get('Caruru', 0)), kg(pedido.get('Bobo', 0))
+    texto = " e ".join(i for i in (f"{caruru} kg de caruru" if caruru != "0" else "",
+                                   f"{bobo} kg de bobó" if bobo != "0" else "") if i) or "Sem itens"
     try:
         desconto = float(pedido.get('Desconto', 0) or 0)
     except (TypeError, ValueError):

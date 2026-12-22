@@ -8,10 +8,13 @@ import time as time_module
 
 from config import logger, hoje_brasil, agora_brasil, OPCOES_STATUS, OPCOES_PAGAMENTO
 from utils import (formatar_valor_br, get_status_badge, get_saldo_html, get_whatsapp_link,
-                   limpar_telefone, cliente_html)
+                   limpar_telefone, cliente_html, campo_kg)
 from database import carregar_pedidos
-from pedidos import atualizar_pedido, excluir_pedido, pedir_exclusao, foto_exclusao, esquecer_exclusao
-from financeiro import totais_financeiros
+from pedidos import (atualizar_pedido, excluir_pedido, pedir_exclusao, foto_exclusao, esquecer_exclusao,
+                     foto_edicao, esquecer_edicao, campos_alterados, fechar_por_conflito, mostrar_conflito,
+                     MUDOU_EM_OUTRA_SESSAO)
+from telegram_format import kg
+from financeiro import resumo_pagamento, totais_financeiros
 from ui import cabecalho, cartao, zebra
 
 _DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
@@ -35,7 +38,6 @@ _COLUNAS = [0.62, 2.3, 0.65, 1.2, 1.4, 1.95]
 
 
 def _tem_saldo(pedido):
-    from financeiro import resumo_pagamento
     return "Cancelado" not in str(pedido['Status']) and resumo_pagamento(pedido)[2] > 0
 
 
@@ -183,8 +185,11 @@ def _cliente_html(pedido, pid):
 def render():
     df = st.session_state.pedidos
 
-    if 'data_pedidos_dia' not in st.session_state:
-        st.session_state['data_pedidos_dia'] = hoje_brasil()
+    # Tela aberta na virada do dia: quem estava em "hoje" passa para o novo hoje.
+    hoje, visto = hoje_brasil(), st.session_state.get('hoje_pedidos_dia')
+    if 'data_pedidos_dia' not in st.session_state or (visto != hoje and st.session_state['data_pedidos_dia'] == visto):
+        st.session_state['data_pedidos_dia'] = hoje
+    st.session_state['hoje_pedidos_dia'] = hoje
     dias = dias_com_pedidos(df)
 
     col_tit, col_data = st.columns([3, 1], vertical_alignment="bottom")
@@ -280,8 +285,8 @@ def render():
         df_lista = _ordenar(df_lista, ordem)
 
         if not a_entregar.empty and filtro in ("A entregar", "Todos"):
-            st.markdown(f'<p class="producao">A produzir: <b>{int(a_entregar["Caruru"].sum())} kg de caruru</b> '
-                        f'e <b>{int(a_entregar["Bobo"].sum())} kg de bobó</b>.</p>', unsafe_allow_html=True)
+            st.markdown(f'<p class="producao">A produzir: <b>{kg(a_entregar["Caruru"].sum())} kg de caruru</b> '
+                        f'e <b>{kg(a_entregar["Bobo"].sum())} kg de bobó</b>.</p>', unsafe_allow_html=True)
 
         if df_lista.empty:
             st.info(f"Nenhum pedido em \"{filtro}\" para {dt_filter.strftime('%d/%m/%Y')}.")
@@ -336,6 +341,7 @@ def _linha(pedido, n=0):
                         st.rerun()
                     if st.button("Editar", icon=":material/edit:", key=f"edit_{pid}", use_container_width=True):
                         aberto = st.session_state.get('pedido_em_edicao_dia_id') == pid
+                        esquecer_edicao('dia')
                         st.session_state['pedido_em_edicao_dia_id'] = None if aberto else pid
                         st.rerun()
                     telefone = limpar_telefone(pedido.get('Contato', ''))
@@ -384,12 +390,13 @@ def _acoes_do_pedido(pedido):
                 st.markdown("  \n".join(linhas))
                 st.markdown(f"**Contato:** {get_whatsapp_link(pedido['Contato'])}", unsafe_allow_html=True)
             with col_det2:
-                linhas = [f"**Caruru:** {int(pedido['Caruru'])} kg", f"**Bobó:** {int(pedido['Bobo'])} kg",
+                linhas = [f"**Caruru:** {kg(pedido['Caruru'])} kg", f"**Bobó:** {kg(pedido['Bobo'])} kg",
                           f"**Desconto:** {pedido['Desconto']:.0f}%", f"**Valor total:** {formatar_valor_br(pedido['Valor'])}"]
                 _ent_det = float(pedido.get('Entrada', 0.0) or 0.0)
                 if _ent_det > 0:
-                    linhas += [f"**Entrada:** {formatar_valor_br(_ent_det)}",
-                               f"**Falta receber:** {formatar_valor_br(max(0.0, float(pedido['Valor']) - _ent_det))}"]
+                    linhas += [f"**Entrada:** {formatar_valor_br(_ent_det)}"]
+                if _tem_saldo(pedido):
+                    linhas += [f"**Falta receber:** {formatar_valor_br(resumo_pagamento(pedido)[2])}"]
                 linhas += [f"**Pagamento:** {pedido['Pagamento']}"]
                 st.markdown("  \n".join(linhas))
                 st.markdown(get_status_badge(pedido['Status']), unsafe_allow_html=True)
@@ -400,6 +407,8 @@ def _acoes_do_pedido(pedido):
                 st.session_state[f"visualizar_{pid}"] = False
                 st.rerun()
 
+    mostrar_conflito(pid, 'dia')
+
     if st.session_state.get('pedido_em_edicao_dia_id') == pid:
         with st.expander("Editar pedido", expanded=True, icon=":material/edit:"):
             id_em_edicao_dia = st.session_state['pedido_em_edicao_dia_id']
@@ -407,8 +416,12 @@ def _acoes_do_pedido(pedido):
             if _match_dia.empty:
                 st.warning(f"Pedido #{id_em_edicao_dia} não está mais disponível.")
                 st.session_state['pedido_em_edicao_dia_id'] = None
+                esquecer_edicao('dia')
                 st.stop()
-            pedido_atual = _match_dia.iloc[0]
+            pedido_atual = foto_edicao(id_em_edicao_dia, 'dia')
+            if not pedido_atual.equals(_match_dia.iloc[0]):
+                st.warning("Este pedido mudou depois que você abriu a edição (outro aparelho ou outra tela). "
+                           "Só os campos que você alterar serão gravados.", icon=":material/sync_problem:")
 
             with st.form(f"form_edit_{id_em_edicao_dia}"):
                 # Data e hora de retirada — gravadas pelo caminho resiliente
@@ -436,10 +449,10 @@ def _acoes_do_pedido(pedido):
 
                 edit_col4, edit_col5, edit_col6 = st.columns(3)
                 with edit_col4:
-                    novo_caruru = st.number_input("Caruru (kg)", min_value=0, max_value=999, value=int(pedido_atual['Caruru']),
+                    novo_caruru = st.number_input("Caruru (kg)", **campo_kg(pedido_atual['Caruru']),
                                                   key=f"car_{pid}")
                 with edit_col5:
-                    novo_bobo = st.number_input("Bobó (kg)", min_value=0, max_value=999, value=int(pedido_atual['Bobo']),
+                    novo_bobo = st.number_input("Bobó (kg)", **campo_kg(pedido_atual['Bobo']),
                                                 key=f"bob_{pid}")
                 with edit_col6:
                     try:
@@ -485,18 +498,24 @@ def _acoes_do_pedido(pedido):
                             "Observacoes": novas_obs, "Extra": novo_extra, "Vegano": novo_vegano, "Delivery": novo_delivery,
                             "Congelado": novo_congelado,
                         }
+                        campos = campos_alterados(pedido_atual, campos)
                         if alterar_hora_ent:
                             campos["Hora_Entrega"] = nova_hora_ent
-                        sucesso, msg = atualizar_pedido(id_em_edicao_dia, campos)
+                        sucesso, msg = (atualizar_pedido(id_em_edicao_dia, campos, esperado=pedido_atual) if campos
+                                        else (True, ""))
                         if sucesso:
-                            st.toast(f"Pedido #{id_em_edicao_dia} atualizado!", icon="✅")
+                            st.toast(f"Pedido #{id_em_edicao_dia} atualizado!" if campos else "Nada mudou no pedido.", icon="✅")
                             st.session_state['pedido_em_edicao_dia_id'] = None
+                            esquecer_edicao('dia')
                             st.rerun()
                         else:
+                            if MUDOU_EM_OUTRA_SESSAO in msg:
+                                fechar_por_conflito(id_em_edicao_dia, 'dia', 'pedido_em_edicao_dia_id', msg)
                             st.error(msg)
 
                 if cancelar:
                     st.session_state['pedido_em_edicao_dia_id'] = None
+                    esquecer_edicao('dia')
                     st.rerun()
 
                 if excluir:

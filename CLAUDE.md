@@ -1,8 +1,19 @@
 # Cantinho do Caruru — Documentação Técnica
 
-Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.10**.
+Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.11**.
 
 ---
+
+## Correções 21.11 (21/12/2026)
+
+- **Edição de pedido (Gerenciar e Pedidos do dia):** o formulário trabalha sobre uma foto (`pedidos.foto_edicao(id, tela)`), porque a sessão se atualiza a cada clique. Ao salvar, `campos_alterados(foto, campos)` manda só o que a pessoa mudou, e `atualizar_pedido(..., esperado=foto)` recusa se outro aparelho mudou o mesmo campo. Recusa → `fechar_por_conflito` (fecha e faz rerun: é o redesenho sem o formulário que descarta o que foi digitado; `st.rerun()` no clique do "Editar" não limpa os widgets). Todo caminho que abre ou fecha a edição chama `esquecer_edicao(tela)`.
+- **Cliente e telefone:** no Gerenciar, o nome do pedido entra na lista mesmo fora do cadastro (nunca cair no índice 0). Trocar o cliente sem digitar outro telefone usa o do cadastro dele. Em Novo pedido, ligar "Novo" limpa o telefone do cliente que estava selecionado.
+- **0 kg:** `atualizar_pedido` recusa pedido sem itens, em qualquer tela.
+- **Quilos:** exibir sempre com `telegram_format.kg` (nunca `int()`); campos de edição com `**utils.campo_kg(valor)` (inteiro, ou de meio em meio quando o pedido já tem fração).
+- **Relatório geral:** cancelados fora dos totais (tela e PDF), com a quantidade informada; continuam listados no PDF.
+- **Virada do dia:** Pedidos do dia passa para o novo "hoje" se estava em hoje (`hoje_pedidos_dia`); Novo pedido corrige a data guardada menor que hoje antes do `date_input` (o Streamlit derruba a tela se o valor fica abaixo do mínimo). Histórico: De/Até acompanham as entregas novas enquanto a pessoa não escolher um período (`hist_limites`).
+- **Orçamento:** `_valor_por_extenso` calcula em centavos inteiros.
+- Testes: `tests/test_correcoes_21_11.py`, pelo menos um por item.
 
 ## Pedidos do dia 21.10 (19/12/2026)
 

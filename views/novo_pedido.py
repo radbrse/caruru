@@ -126,6 +126,17 @@ def render():
     if not eh_novo and st.session_state.get('np_cliente_anterior') != c_sel:
         st.session_state['np_cliente_anterior'] = c_sel
         st.session_state[f'np_contato_{_v}'] = contato_cliente
+    elif eh_novo and st.session_state.get('np_cliente_anterior'):
+        # Saiu de um cliente cadastrado para digitar um nome novo: o telefone que
+        # estava preenchido é do outro cliente e não pode ir para este cadastro.
+        st.session_state['np_cliente_anterior'] = ''
+        st.session_state[f'np_contato_{_v}'] = ''
+
+    # Tela aberta na virada do dia: a data guardada ficaria antes do mínimo e o
+    # Streamlit derrubaria a tela.
+    _data_guardada = st.session_state.get(f'np_data_{_v}')
+    if _data_guardada is not None and _data_guardada < hoje_brasil():
+        st.session_state[f'np_data_{_v}'] = hoje_brasil()
 
     # Form SEM clear_on_submit: os valores precisam sobreviver ao submit para que
     # "CORRIGIR DATA" no dialog devolva o formulário preenchido. O reset é feito

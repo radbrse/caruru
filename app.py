@@ -1,6 +1,6 @@
 """
 Sistema de Gestão de Pedidos - Cantinho do Caruru
-Versão 21.10 - Marca Congelado; Pedidos do dia com aviso do próximo dia, atalhos e calendário do mês
+Versão 21.11 - Edição de pedido grava só o que foi alterado; telefone, relatório, quilos e virada do dia corrigidos
 
 Módulos:
   config.py    - Constantes, logger, configurações

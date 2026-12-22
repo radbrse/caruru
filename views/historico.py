@@ -9,6 +9,7 @@ from database import salvar_pedidos, carregar_pedidos, registrar_alteracao
 from sheets import sincronizar_automaticamente
 from pedidos import atualizar_pedido
 from financeiro import resumo_pagamento, totais_financeiros
+from telegram_format import kg
 from ui import cartao, zebra, paginar, mostrar_mais
 from utils import (
     formatar_valor_br, get_status_badge, get_pagamento_badge, get_saldo_html, get_whatsapp_link,
@@ -126,14 +127,22 @@ def render():
         _min_d = datas_validas.min() if not datas_validas.empty else None
         _max_d = datas_validas.max() if not datas_validas.empty else None
 
+        # Sem período escolhido, as datas acompanham o histórico: uma entrega nova
+        # aparece mesmo com a tela já aberta. Data escolhida pela pessoa não muda.
+        vistos = st.session_state.get('hist_limites', (None, None))
+        for chave, limite, visto in (('hist_data_de', _min_d, vistos[0]), ('hist_data_ate', _max_d, vistos[1])):
+            if chave not in st.session_state or (limite != visto and st.session_state[chave] == visto):
+                st.session_state[chave] = limite
+        st.session_state['hist_limites'] = (_min_d, _max_d)
+
         col_t, col_de, col_ate, col_tudo, col_ord = st.columns([1.6, 1, 1, 1, 1.3], vertical_alignment="bottom")
         with col_t:
             tipo_filtro = st.pills("Tipo", ["Extra", "Convencional"], key="filtro_tipo_historico_v2")
         with col_de:
-            data_de = st.date_input("De", value=_min_d, key="hist_data_de", format="DD/MM/YYYY",
+            data_de = st.date_input("De", value=None, key="hist_data_de", format="DD/MM/YYYY",
                                     help="Exibe pedidos entregues a partir desta data")
         with col_ate:
-            data_ate = st.date_input("Até", value=_max_d, key="hist_data_ate", format="DD/MM/YYYY",
+            data_ate = st.date_input("Até", value=None, key="hist_data_ate", format="DD/MM/YYYY",
                                      help="Exibe pedidos entregues até esta data")
         with col_tudo:
             if st.button("Todos os dias", icon=":material/event_repeat:", key="hist_limpar_data", use_container_width=True,
@@ -188,14 +197,14 @@ def render():
 
         # ── Cartões (refletem filtro de data + tipo) ──────────────────────────
         faturamento, a_receber = totais_financeiros(df_entregues)
-        kg_caruru, kg_bobo = int(df_entregues['Caruru'].sum()), int(df_entregues['Bobo'].sum())
+        kg_caruru, kg_bobo = float(df_entregues['Caruru'].sum()), float(df_entregues['Bobo'].sum())
         n_extras = int((df_entregues['Extra'] == True).sum()) if 'Extra' in df_entregues.columns else 0
         with st.container(key="kpis"):
             k1, k2, k3, k4 = st.columns(4)
             k1.markdown(cartao('ok', 'verde', len(df_entregues), "Entregas",
                                f"{n_extras} extra(s)" if n_extras else ""), unsafe_allow_html=True)
-            k2.markdown(cartao('panela', 'neutro', f"{kg_caruru + kg_bobo} kg", "Vendidos",
-                               f"{kg_caruru} de caruru, {kg_bobo} de bobó"), unsafe_allow_html=True)
+            k2.markdown(cartao('panela', 'neutro', f"{kg(kg_caruru + kg_bobo)} kg", "Vendidos",
+                               f"{kg(kg_caruru)} de caruru, {kg(kg_bobo)} de bobó"), unsafe_allow_html=True)
             k3.markdown(cartao('R$', 'verde', f"R$ {faturamento:,.0f}".replace(",", "."), "Faturamento",
                                f"{formatar_valor_br(a_receber)} a receber" if a_receber > 0 else "Tudo recebido",
                                'vermelho' if a_receber > 0 else 'verde'), unsafe_allow_html=True)

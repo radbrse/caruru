@@ -6,6 +6,7 @@ from datetime import timedelta
 
 from config import hoje_brasil, obter_preco_base
 from utils import formatar_valor_br
+from telegram_format import kg
 from pdf import gerar_relatorio_pdf, gerar_recibo_pdf, gerar_orcamento_pdf
 
 
@@ -60,12 +61,14 @@ def render():
             df_rel = df
             nome = "Relatorio_Geral.pdf"
 
-        # Calcula totais
-        total_caruru = int(df_rel['Caruru'].sum()) if not df_rel.empty else 0
-        total_bobo = int(df_rel['Bobo'].sum()) if not df_rel.empty else 0
-        total_valor = df_rel['Valor'].sum() if not df_rel.empty else 0
+        # Cancelados aparecem na lista do PDF, mas não entram nos totais
+        validos = df_rel[~df_rel['Status'].str.contains("Cancelado", na=False)]
+        n_cancel = len(df_rel) - len(validos)
 
-        st.write(f"📊 **{len(df_rel)}** pedidos | 🥘 **{total_caruru}** kg Caruru | 🦐 **{total_bobo}** kg Bobó | 💰 **Total:** {formatar_valor_br(total_valor)}")
+        st.write(f"📊 **{len(validos)}** pedidos | 🥘 **{kg(validos['Caruru'].sum())}** kg Caruru | "
+                 f"🦐 **{kg(validos['Bobo'].sum())}** kg Bobó | 💰 **Total:** {formatar_valor_br(validos['Valor'].sum())}")
+        if n_cancel:
+            st.caption(f"{n_cancel} pedido(s) cancelado(s) fora dos totais.")
 
         if not df_rel.empty:
             if st.button("📊 Gerar Relatório PDF", use_container_width=True, type="primary", key="btn_gerar_relatorio"):
