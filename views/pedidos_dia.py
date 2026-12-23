@@ -15,7 +15,7 @@ from pedidos import (atualizar_pedido, excluir_pedido, pedir_exclusao, foto_excl
                      MUDOU_EM_OUTRA_SESSAO)
 from telegram_format import kg
 from financeiro import resumo_pagamento, totais_financeiros
-from ui import cabecalho, cartao, zebra
+from ui import cabecalho, cartao, cartao_marcas, zebra
 
 _DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 _DIAS_CURTOS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
@@ -99,13 +99,26 @@ def separar_marcados(df, marcas):
     return df[tem], df[~tem]
 
 
-def _resumo_marcas(df):
-    """'2 delivery, 1 congelado' dos pedidos a entregar; vazio se não houver nenhum."""
-    contagens = [(int(_MARCAS[marca](df).sum()), um, varios) for marca, um, varios in (
-        ("Delivery", "delivery", "delivery"), ("Congelado", "congelado", "congelados"),
-        ("Vegano", "vegano", "veganos"), ("Extra", "extra", "extras"),
-        ("Com observação", "com observação", "com observação"))]
-    return ", ".join(f"{n} {um if n == 1 else varios}" for n, um, varios in contagens if n)
+def _contar_marcas(df):
+    """[(ícone, quantidade, texto)] das marcas que aparecem nos pedidos."""
+    contagens = [(icone, int(_MARCAS[marca](df).sum()), um, varios) for marca, icone, um, varios in (
+        ("Delivery", "moto", "delivery", "delivery"), ("Congelado", "floco", "congelado", "congelados"),
+        ("Vegano", "folha", "vegano", "veganos"), ("Extra", "estrela", "extra", "extras"),
+        ("Com observação", "nota", "com observação", "com observação"))]
+    return [(icone, n, um if n == 1 else varios) for icone, n, um, varios in contagens if n]
+
+
+def _cartoes_producao(a_entregar):
+    """Quilos a produzir e marcas dos pedidos que ainda faltam entregar no dia."""
+    with st.container(key="kpis_producao"):
+        colunas = st.columns([1, 1, 2])
+        for col, campo, icone, cor, nome in ((colunas[0], 'Caruru', 'panela', 'laranja', "Caruru a produzir"),
+                                             (colunas[1], 'Bobo', 'camarao', 'laranja', "Bobó a produzir")):
+            n = int((a_entregar[campo] > 0).sum())
+            col.markdown(cartao(icone, cor, f"{kg(a_entregar[campo].sum())} kg", nome,
+                                f"em {n} pedido{'s' if n != 1 else ''}" if n else "Nenhum pedido"),
+                         unsafe_allow_html=True)
+        colunas[2].markdown(cartao_marcas(_contar_marcas(a_entregar)), unsafe_allow_html=True)
 
 
 def _titulo_grupo(nome, df):
@@ -302,6 +315,9 @@ def render():
         k4.markdown(cartao('moto', 'neutro', len(delivery), "Delivery a entregar",
                            f"Próximo às {h_deliv}" if h_deliv else "Nenhum a entregar"), unsafe_allow_html=True)
 
+    if not a_entregar.empty:
+        _cartoes_producao(a_entregar)
+
     # ── Lista de pedidos ────────────────────────────────────────────────────
     with st.container(border=True):
         c_tit, c_novo = st.columns([3, 1], vertical_alignment="center")
@@ -339,12 +355,6 @@ def render():
                 df_lista['ID_Pedido'].astype(str).str.contains(termo, regex=False, na=False)
             ]
         df_lista = _ordenar(df_lista, ordem)
-
-        if not a_entregar.empty and filtro in ("A entregar", "Todos"):
-            resumo = _resumo_marcas(a_entregar)
-            st.markdown(f'<p class="producao">A produzir: <b>{kg(a_entregar["Caruru"].sum())} kg de caruru</b> '
-                        f'e <b>{kg(a_entregar["Bobo"].sum())} kg de bobó</b>.'
-                        f'{f" Atenção: <b>{resumo}</b>." if resumo else ""}</p>', unsafe_allow_html=True)
 
         nome_marcas = "Com alguma marca" if todas else " ou ".join(marcas)
         primeiros, demais = separar_marcados(df_lista, marcas)

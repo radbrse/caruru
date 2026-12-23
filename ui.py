@@ -55,8 +55,9 @@ section[data-testid="stSidebar"]{background:linear-gradient(180deg,#C94308 0%,#A
 .pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 12px 4px 8px;font-weight:800;font-size:13.5px;white-space:nowrap;line-height:1.4}
 [data-testid="stButtonGroup"] [role="radiogroup"],[data-testid="stButtonGroup"] [role="toolbar"]{flex-wrap:wrap}
 .tag{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:800;margin-right:10px;white-space:nowrap}
-.producao{color:#6B5A50;font-size:15px;margin:0}
-.producao b{color:#2A1A12}
+.kc .marcas{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:4px}
+.kc .marcas span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.kc .marcas b{font-size:20px}
 .grupo{color:#6B5A50;font-size:14px;margin:0;padding:.7rem .65rem .3rem}
 [data-testid="stMarkdownContainer"]:has(>.grupo){margin-bottom:0}
 .grupo b{color:#2A1A12;font-size:15px;margin-right:.35rem}
@@ -137,11 +138,13 @@ section[data-testid="stSidebar"]{background:linear-gradient(180deg,#C94308 0%,#A
   .st-key-login_card{padding:0 1.1rem 1.2rem;margin-top:0}
   .login-topo{margin:0 -1.1rem}
   .st-key-cab_tabela{display:none}
-  .st-key-kpis [data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:.6rem}
-  .st-key-kpis [data-testid="stColumn"]{flex:1 1 calc(50% - .6rem)!important;width:calc(50% - .6rem)!important;min-width:calc(50% - .6rem)!important}
+  [class*="st-key-kpis"] [data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:.6rem}
+  [class*="st-key-kpis"] [data-testid="stColumn"]{flex:1 1 calc(50% - .6rem)!important;width:calc(50% - .6rem)!important;min-width:calc(50% - .6rem)!important}
+  .st-key-kpis_producao [data-testid="stColumn"]:last-child{flex-basis:100%!important;width:100%!important}
   .kc{flex-direction:column;align-items:flex-start;padding:12px;gap:8px}
   .kc .ico{width:40px;height:40px}
   .kc b{font-size:22px}
+  .kc:has(.marcas) .ico{display:none}
   .kc em{white-space:normal}
 }
 </style>
@@ -218,6 +221,16 @@ def cartao(icone, cor, valor, rotulo, sub='', cor_sub='cinza'):
     linha = f'<em style="color:{CORES[cor_sub][1]}">{sub}</em>' if sub else ''
     return (f'<div class="kc"><div class="ico" style="background:{fundo};color:{tinta}">{simbolo}</div>'
             f'<div><b>{valor}</b><span>{rotulo}</span>{linha}</div></div>')
+
+
+def cartao_marcas(itens):
+    """Cartão com a contagem de cada marca. `itens`: [(ícone, quantidade, texto)]."""
+    fundo, tinta = CORES['neutro']
+    marcas = ''.join(f'<span>{svg(icone, 18)}<b>{n}</b>{texto}</span>' for icone, n, texto in itens)
+    corpo = (f'<span>Atenção aos pedidos</span><div class="marcas">{marcas}</div>' if itens
+             else '<span>Nenhum pedido a entregar com marca especial</span>')
+    return (f'<div class="kc"><div class="ico" style="background:{fundo};color:{tinta}">{svg("nota", 26)}</div>'
+            f'<div>{corpo}</div></div>')
 
 
 _CARURU = """<svg viewBox="0 0 320 210" role="img" aria-label="Alguidar de caruru com camarões, quiabo e vapor">
