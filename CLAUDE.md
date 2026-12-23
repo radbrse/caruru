@@ -1,14 +1,18 @@
 # Cantinho do Caruru — Documentação Técnica
 
-Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.12**.
+Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.13**.
 
 ---
+
+## Cartões de produção 21.13 (23/12/2026)
+
+- **Pedidos do dia:** o texto "A produzir..." virou uma segunda fileira de cartões (`_cartoes_producao`, container `kpis_producao`): caruru, bobó (kg e em quantos pedidos) e a contagem de cada marca (`_contar_marcas` + `ui.cartao_marcas`). Conta só o que falta entregar, não depende dos filtros da lista e some quando não há nada a entregar.
+- No celular, caruru e bobó ficam lado a lado e as marcas ocupam a linha inteira.
 
 ## Mostrar primeiro 21.12 (23/12/2026)
 
 - **Pedidos do dia → "Mostrar primeiro"** (`st.pills` múltiplo, `primeiro_pedidos_dia`): pedidos com qualquer das marcas escolhidas (`_MARCAS`: Delivery, Congelado, Vegano, Extra, Com observação; "Todas as marcas" vale por todas) sobem para o início, com título de grupo (quantidade e kg); o resto vem em "Demais pedidos". Dentro de cada grupo vale o "Ordenar por". `separar_marcados(df, marcas)` faz a divisão; cancelados nunca sobem. Sem marca escolhida, a lista é a de sempre.
 - **"Só estes"** (`so_marcados_pedidos_dia`) só aparece com uma marca escolhida e esconde os demais.
-- A linha "A produzir" mostra quantos pedidos a entregar têm cada marca (`_resumo_marcas`).
 - Os rótulos das opções são fixos, sem contagem: rótulo que muda com os dados pode perder a seleção.
 - Testes: `tests/test_destaque_dia.py`.
 

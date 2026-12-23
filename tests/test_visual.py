@@ -77,7 +77,7 @@ def test_tela_do_dia_esconde_entregues_e_resume_o_dia(tmp_path, monkeypatch):
     assert '2 a entregar' in texto                # cartão de pedidos
     assert 'R$ 110,00 a receber' in texto         # entrada descontada do que falta receber
     assert 'Próximo às 10:30' in texto            # único pendente
-    assert 'A produzir: <b>6 kg de caruru</b>' in texto
+    assert '<b>6 kg</b><span>Caruru a produzir</span>' in texto
 
 
 def test_menu_mostra_contagem_e_navega_por_chave(tmp_path, monkeypatch):

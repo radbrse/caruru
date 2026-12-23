@@ -1,6 +1,6 @@
 """
 Sistema de Gestão de Pedidos - Cantinho do Caruru
-Versão 21.12 - Pedidos do dia: marcas escolhidas (Delivery, Congelado...) no início da lista
+Versão 21.13 - Pedidos do dia: quilos a produzir e marcas em cartões
 
 Módulos:
   config.py    - Constantes, logger, configurações
