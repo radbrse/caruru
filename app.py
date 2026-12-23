@@ -1,6 +1,6 @@
 """
 Sistema de Gestão de Pedidos - Cantinho do Caruru
-Versão 21.11 - Edição de pedido grava só o que foi alterado; telefone, relatório, quilos e virada do dia corrigidos
+Versão 21.12 - Pedidos do dia: marcas escolhidas (Delivery, Congelado...) no início da lista
 
 Módulos:
   config.py    - Constantes, logger, configurações

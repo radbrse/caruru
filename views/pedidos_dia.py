@@ -8,7 +8,7 @@ import time as time_module
 
 from config import logger, hoje_brasil, agora_brasil, OPCOES_STATUS, OPCOES_PAGAMENTO
 from utils import (formatar_valor_br, get_status_badge, get_saldo_html, get_whatsapp_link,
-                   limpar_telefone, cliente_html, campo_kg)
+                   limpar_telefone, cliente_html, campo_kg, get_obs_icon)
 from database import carregar_pedidos
 from pedidos import (atualizar_pedido, excluir_pedido, pedir_exclusao, foto_exclusao, esquecer_exclusao,
                      foto_edicao, esquecer_edicao, campos_alterados, fechar_por_conflito, mostrar_conflito,
@@ -29,6 +29,17 @@ _FILTROS = {
     "Delivery": lambda d: d[(d['Delivery'] == True) & ~d['Status'].str.contains("Entregue|Cancelado", na=False)],
     "Todos": lambda d: d,
 }
+
+# Marcas que podem ir para o início da lista ("Mostrar primeiro").
+_MARCAS = {
+    "Delivery": lambda d: d['Delivery'] == True,
+    "Congelado": lambda d: d['Congelado'] == True,
+    "Vegano": lambda d: d['Vegano'] == True,
+    "Extra": lambda d: d['Extra'] == True,
+    "Com observação": lambda d: d['Observacoes'].apply(lambda o: bool(get_obs_icon(o))),
+}
+
+_TODAS = "Todas as marcas"
 
 _ORDENS = ["Hora (mais cedo)", "Hora (mais tarde)", "Valor (maior)", "Valor (menor)",
            "Cliente (A-Z)", "Cliente (Z-A)", "Status", "Número (maior)", "Número (menor)"]
@@ -72,6 +83,38 @@ def _ordenar(df, ordem):
     except Exception as e:
         logger.warning(f"Erro ao ordenar pedidos do dia: {e}")
         return df
+
+
+def separar_marcados(df, marcas):
+    """(com alguma das marcas, demais), cada parte na ordem em que veio.
+
+    Cancelados nunca sobem: não pedem atenção de quem está preparando o dia.
+    """
+    if df.empty or not marcas:
+        return df.iloc[0:0], df
+    tem = pd.Series(False, index=df.index)
+    for marca in marcas:
+        tem |= _MARCAS[marca](df)
+    tem &= ~df['Status'].str.contains("Cancelado", na=False)
+    return df[tem], df[~tem]
+
+
+def _resumo_marcas(df):
+    """'2 delivery, 1 congelado' dos pedidos a entregar; vazio se não houver nenhum."""
+    contagens = [(int(_MARCAS[marca](df).sum()), um, varios) for marca, um, varios in (
+        ("Delivery", "delivery", "delivery"), ("Congelado", "congelado", "congelados"),
+        ("Vegano", "vegano", "veganos"), ("Extra", "extra", "extras"),
+        ("Com observação", "com observação", "com observação"))]
+    return ", ".join(f"{n} {um if n == 1 else varios}" for n, um, varios in contagens if n)
+
+
+def _titulo_grupo(nome, df):
+    """Título de um grupo da lista: quantos pedidos e quantos quilos (sem cancelados)."""
+    ativos = df[~df['Status'].str.contains("Cancelado", na=False)]
+    itens = [f"{kg(ativos[coluna].sum())} kg de {rotulo}"
+             for coluna, rotulo in (("Caruru", "caruru"), ("Bobo", "bobó")) if ativos[coluna].sum() > 0]
+    qtd = f"{len(df)} pedido{'s' if len(df) != 1 else ''}"
+    st.markdown(f'<p class="grupo"><b>{nome}</b> {" · ".join([qtd] + itens)}</p>', unsafe_allow_html=True)
 
 
 # ── Dias com pedidos: aviso de dia vazio, atalhos e calendário do mês ─────────
@@ -275,6 +318,19 @@ def render():
         with c_o:
             ordem = st.selectbox("Ordenar por", _ORDENS, key="ordem_pedidos_dia_v2")
 
+        c_m, c_so = st.columns([3.6, 1.3], vertical_alignment="bottom")
+        with c_m:
+            escolhidas = st.pills("Mostrar primeiro", [_TODAS, *_MARCAS], selection_mode="multi", key="primeiro_pedidos_dia",
+                                  help="Os pedidos com a marca escolhida vão para o início da lista. Pode "
+                                       "escolher mais de uma, ou todas de uma vez.")
+        todas = _TODAS in (escolhidas or [])
+        marcas = [m for m in _MARCAS if todas or m in (escolhidas or [])]
+        so_marcados = False
+        if marcas:
+            with c_so:
+                so_marcados = st.toggle("Só estes", key="so_marcados_pedidos_dia",
+                                        help="Esconde os pedidos sem as marcas escolhidas")
+
         df_lista = _FILTROS[filtro](df_dia)
         if busca and busca.strip():
             termo = busca.strip().lower()
@@ -285,19 +341,44 @@ def render():
         df_lista = _ordenar(df_lista, ordem)
 
         if not a_entregar.empty and filtro in ("A entregar", "Todos"):
+            resumo = _resumo_marcas(a_entregar)
             st.markdown(f'<p class="producao">A produzir: <b>{kg(a_entregar["Caruru"].sum())} kg de caruru</b> '
-                        f'e <b>{kg(a_entregar["Bobo"].sum())} kg de bobó</b>.</p>', unsafe_allow_html=True)
+                        f'e <b>{kg(a_entregar["Bobo"].sum())} kg de bobó</b>.'
+                        f'{f" Atenção: <b>{resumo}</b>." if resumo else ""}</p>', unsafe_allow_html=True)
+
+        nome_marcas = "Com alguma marca" if todas else " ou ".join(marcas)
+        primeiros, demais = separar_marcados(df_lista, marcas)
+        if so_marcados:
+            df_lista = demais = primeiros
 
         if df_lista.empty:
-            st.info(f"Nenhum pedido em \"{filtro}\" para {dt_filter.strftime('%d/%m/%Y')}.")
+            st.info(f"Nenhum pedido em \"{filtro}\"{f' ({nome_marcas})' if so_marcados else ''} "
+                    f"para {dt_filter.strftime('%d/%m/%Y')}.")
         else:
             with st.container(key="cab_tabela"):
                 for col, rotulo in zip(st.columns(_COLUNAS), ["Pedido", "Cliente", "Horário", "Valor", "Status", "Ações"]):
                     alinhar = ' style="text-align:right"' if rotulo == "Valor" else ''
                     col.markdown(f'<div class="th"{alinhar}>{rotulo}</div>', unsafe_allow_html=True)
             with st.container(key="lista_dia"):
-                for n, (_, pedido) in enumerate(df_lista.iterrows()):
-                    _linha(pedido, n)
+                if not marcas:
+                    grupos = [("", df_lista)]
+                elif so_marcados:
+                    grupos = [(nome_marcas, primeiros)]
+                else:
+                    grupos = [(nome_marcas, primeiros), ("Demais pedidos", demais)]
+                n = 0
+                for nome, grupo in grupos:
+                    if nome == nome_marcas and marcas and grupo.empty:
+                        st.caption("Nenhum pedido desta lista tem "
+                                   + ("alguma marca." if todas else f"a marca {nome_marcas}."))
+                        continue
+                    if grupo.empty:
+                        continue
+                    if nome:
+                        _titulo_grupo(nome, grupo)
+                    for _, pedido in grupo.iterrows():
+                        _linha(pedido, n)
+                        n += 1
 
     with st.expander(":material/bug_report: Diagnóstico de dados", expanded=False):
         st.write(f"**Total de pedidos em sessão:** {len(df)}")
