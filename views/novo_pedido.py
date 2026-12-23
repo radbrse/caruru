@@ -2,10 +2,13 @@ import streamlit as st
 
 from ui import cabecalho
 import pandas as pd
-from datetime import time
+from datetime import date, time
 
 from config import logger, hoje_brasil, OPCOES_STATUS, obter_preco_base
-from utils import calcular_total
+from utils import calcular_total, problema_data_entrega
+
+_SEM_CLIENTE = "-- Selecione --"
+_DATA_MINIMA, _DATA_MAXIMA = date.min, date.max
 
 
 def render():
@@ -30,20 +33,19 @@ def render():
 
     _v = st.session_state.np_form_v  # versão atual; só lê UMA vez por render
 
-    # Keys do bloco "Cliente" (fora do form) que precisam ser resetadas após salvar.
-    _CLIENTE_KEYS = [
-        'toggle_novo_cliente', 'input_novo_cliente',
-        'sel_cliente_novo', 'cliente_novo_index', 'np_cliente_anterior',
-    ]
-
     def _limpar_form():
         # Incrementar a versão torna todas as chaves versioned obsoletas →
         # Streamlit cria novos componentes com os value= defaults.
         st.session_state.np_form_v = st.session_state.np_form_v + 1
 
     def _limpar_cliente():
-        for k in _CLIENTE_KEYS:
-            st.session_state.pop(k, None)
+        # Gravar o valor vazio (e não só apagar a chave) é o que limpa o campo no
+        # navegador: apagando, a tela seguia com o cliente anterior escrito, sem
+        # nenhum selecionado de fato.
+        st.session_state['sel_cliente_novo'] = _SEM_CLIENTE
+        st.session_state['toggle_novo_cliente'] = False
+        st.session_state['input_novo_cliente'] = ""
+        st.session_state.pop('np_cliente_anterior', None)
 
     # Botão para limpar o formulário
     col_titulo, col_limpar = st.columns([4, 1])
@@ -63,10 +65,6 @@ def render():
         # Atualiza _v para refletir a nova versão gerada por _limpar_form()
         _v = st.session_state.np_form_v
 
-    # Inicializa índice do cliente (sempre volta para 0 = "-- Selecione --")
-    if 'cliente_novo_index' not in st.session_state:
-        st.session_state.cliente_novo_index = 0
-
     # Carrega lista de clientes
     try:
         clis = sorted(st.session_state.clientes['Nome'].astype(str).unique().tolist())
@@ -74,7 +72,7 @@ def render():
         logger.warning(f"Erro ao carregar lista de clientes: {e}")
         clis = []
 
-    lista_clientes = ["-- Selecione --"] + clis
+    lista_clientes = [_SEM_CLIENTE] + clis
 
     st.markdown("### Cliente")
 
@@ -98,12 +96,11 @@ def render():
             c_sel = st.selectbox(
                 "👤 Nome do Cliente",
                 lista_clientes,
-                index=st.session_state.cliente_novo_index,
                 key="sel_cliente_novo"
             )
 
         # Busca o contato do cliente selecionado
-        if c_sel and c_sel != "-- Selecione --":
+        if c_sel and c_sel != _SEM_CLIENTE:
             try:
                 res = st.session_state.clientes[st.session_state.clientes['Nome'] == c_sel]
                 if not res.empty:
@@ -132,11 +129,12 @@ def render():
         st.session_state['np_cliente_anterior'] = ''
         st.session_state[f'np_contato_{_v}'] = ''
 
-    # Tela aberta na virada do dia: a data guardada ficaria antes do mínimo e o
-    # Streamlit derrubaria a tela.
-    _data_guardada = st.session_state.get(f'np_data_{_v}')
-    if _data_guardada is not None and _data_guardada < hoje_brasil():
-        st.session_state[f'np_data_{_v}'] = hoje_brasil()
+    # A data nunca pode virar "hoje" sozinha. O Streamlit troca em silêncio o que não
+    # aceita: no navegador, data abaixo do mínimo manda a última válida; no servidor,
+    # data que ele não entende volta para o value= do campo. Por isso o campo não tem
+    # mínimo em hoje, o value= é None e "hoje" é só o preenchimento inicial. O que a
+    # pessoa digitou (ou None) chega até aqui e problema_data_entrega recusa.
+    st.session_state.setdefault(f'np_data_{_v}', hoje_brasil())
 
     # Form SEM clear_on_submit: os valores precisam sobreviver ao submit para que
     # "CORRIGIR DATA" no dialog devolva o formulário preenchido. O reset é feito
@@ -147,20 +145,8 @@ def render():
         with c1:
             cont = st.text_input("📱 WhatsApp", placeholder="79999999999", key=f"np_contato_{_v}")
         with c2:
-            dt = st.date_input("📅 Data Entrega", min_value=hoje_brasil(), format="DD/MM/YYYY", key=f"np_data_{_v}")
-            # Mostra a data por extenso para confirmação visual
-            meses = {
-                1: "janeiro", 2: "fevereiro", 3: "março", 4: "abril",
-                5: "maio", 6: "junho", 7: "julho", 8: "agosto",
-                9: "setembro", 10: "outubro", 11: "novembro", 12: "dezembro"
-            }
-            dias_semana = {
-                0: "segunda-feira", 1: "terça-feira", 2: "quarta-feira",
-                3: "quinta-feira", 4: "sexta-feira", 5: "sábado", 6: "domingo"
-            }
-            dia_semana = dias_semana[dt.weekday()]
-            data_extenso = f"{dia_semana}, {dt.day} de {meses[dt.month]} de {dt.year}"
-            st.caption(f"📆 **{data_extenso}**")
+            dt = st.date_input("📅 Data Entrega", value=None, min_value=_DATA_MINIMA, max_value=_DATA_MAXIMA,
+                               format="DD/MM/YYYY", key=f"np_data_{_v}")
         with c3:
             h_ent = st.time_input("⏰ Hora Retirada", value=time(12, 0), help="Horário que o cliente vai retirar o pedido", key=f"np_hora_{_v}")
 
@@ -206,10 +192,13 @@ def render():
 
         if submitted:
             # Usa o cliente selecionado FORA do form
-            cliente_final = c_sel if c_sel and c_sel != "-- Selecione --" else ""
+            cliente_final = c_sel if c_sel and c_sel != _SEM_CLIENTE else ""
             pg = _PAGAMENTO_VALOR[pg_display]
+            problema_data = problema_data_entrega(dt)
 
-            if pg is None:
+            if problema_data:
+                st.error(problema_data)
+            elif pg is None:
                 st.error("❌ Selecione a forma de pagamento antes de salvar.")
             else:
                 st.session_state.pedido_pendente = {
