@@ -207,7 +207,8 @@ def test_novo_pedido_aberto_na_virada_do_dia(monkeypatch):
     monkeypatch.setattr(tela, 'hoje_brasil', lambda: amanha)
     at.run()
     assert not at.exception
-    assert at.date_input(key='np_data_0').value == amanha
+    # 21.14: a data não é trocada sozinha; se ficou para trás, o salvar recusa.
+    assert at.date_input(key='np_data_0').value == amanha - timedelta(days=1)
 
 
 @pytest.mark.parametrize('dias,esperado', [(0, 1), (3, 3)])

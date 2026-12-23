@@ -1,8 +1,18 @@
 # Cantinho do Caruru — Documentação Técnica
 
-Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.13**.
+Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.14**.
 
 ---
+
+## Data em Novo pedido 21.14 (23/12/2026)
+
+- **A data nunca é trocada pelo app:** `utils.problema_data_entrega(data)` recusa data passada, vazia, com ano incompleto ou a mais de um ano, tanto ao salvar quanto em `criar_pedido`. Antes, uma data passada (05/01 com o ano ainda em 2026) ficava vermelha no campo e o pedido seguia com a última data válida: hoje, num formulário novo.
+- **O `date_input` de Novo pedido não tem mínimo em hoje e usa `value=None`** ("hoje" entra por `session_state.setdefault`). O Streamlit troca em silêncio o que está fora dos limites; não recolocar `min_value=hoje_brasil()`. Na virada do dia a data também não é mexida: se ficou para trás, o salvar recusa.
+- **Confirmação fechada no X, no Esc ou com toque fora:** `on_dismiss=_descartar_pendente` descarta o `pedido_pendente` (antes a janela reabria no clique seguinte com a data antiga).
+- **Limpar um campo no navegador** exige gravar o valor vazio no `session_state`; só apagar a chave deixava o cliente anterior escrito na tela, sem estar selecionado.
+- O formulário não mostra mais a data por extenso (dentro do `st.form` ela não acompanha a escolha); ela aparece na confirmação.
+- O histórico grava a data confirmada no cadastro (`CRIAR`: `cliente - R$valor - entrega dd/mm/aaaa`).
+- Testes: `tests/test_data_pedido.py`.
 
 ## Cartões de produção 21.13 (23/12/2026)
 
@@ -23,7 +33,7 @@ Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Strea
 - **0 kg:** `atualizar_pedido` recusa pedido sem itens, em qualquer tela.
 - **Quilos:** exibir sempre com `telegram_format.kg` (nunca `int()`); campos de edição com `**utils.campo_kg(valor)` (inteiro, ou de meio em meio quando o pedido já tem fração).
 - **Relatório geral:** cancelados fora dos totais (tela e PDF), com a quantidade informada; continuam listados no PDF.
-- **Virada do dia:** Pedidos do dia passa para o novo "hoje" se estava em hoje (`hoje_pedidos_dia`); Novo pedido corrige a data guardada menor que hoje antes do `date_input` (o Streamlit derruba a tela se o valor fica abaixo do mínimo). Histórico: De/Até acompanham as entregas novas enquanto a pessoa não escolher um período (`hist_limites`).
+- **Virada do dia:** Pedidos do dia passa para o novo "hoje" se estava em hoje (`hoje_pedidos_dia`); em Novo pedido vale a regra da 21.14 (a data não é mexida). Histórico: De/Até acompanham as entregas novas enquanto a pessoa não escolher um período (`hist_limites`).
 - **Orçamento:** `_valor_por_extenso` calcula em centavos inteiros.
 - Testes: `tests/test_correcoes_21_11.py`, pelo menos um por item.
 

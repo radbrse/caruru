@@ -131,6 +131,31 @@ def validar_entrada(valor):
         logger.error(f"Erro inesperado ao validar entrada: {e}", exc_info=True)
         return 0.0, "❌ Erro ao processar entrada."
 
+def _limite_entrega(hoje):
+    """Um ano à frente (em 29/02, vai até 28/02 do ano seguinte)."""
+    try:
+        return hoje.replace(year=hoje.year + 1)
+    except ValueError:
+        return hoje.replace(year=hoje.year + 1, day=28)
+
+
+def problema_data_entrega(data):
+    """Motivo para recusar a data de um pedido novo, ou None se ela serve.
+
+    Pedido novo nunca tem a data trocada pelo app: ou vale a escolhida, ou não grava.
+    """
+    if not isinstance(data, date):
+        return "❌ Escolha a data de entrega, com o ano em quatro números."
+    hoje = hoje_brasil()
+    if data.year < 1000:
+        return "❌ Digite o ano da entrega com quatro números (por exemplo, " + str(hoje.year) + ")."
+    if data < hoje:
+        return f"❌ A data {data.strftime('%d/%m/%Y')} já passou. Confira o dia, o mês e o ano da entrega."
+    if data > _limite_entrega(hoje):
+        return f"❌ A data {data.strftime('%d/%m/%Y')} está a mais de um ano. Confira o ano da entrega."
+    return None
+
+
 def validar_data_pedido(data, permitir_passado=False):
     """Valida data do pedido."""
     try:
@@ -151,7 +176,7 @@ def validar_data_pedido(data, permitir_passado=False):
             logger.warning(f"Data no passado: {data}")
             return data, "⚠️ Data no passado (permitido para edição)."
 
-        limite = hoje.replace(year=hoje.year + 1)
+        limite = _limite_entrega(hoje)
         if data > limite:
             logger.warning(f"Data muito distante: {data}, ajustando para {limite}")
             return limite, "⚠️ Data muito distante. Ajustada para 1 ano."

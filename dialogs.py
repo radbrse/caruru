@@ -23,7 +23,16 @@ def resumo_confirmacao(valor_total, pagamento, entrada):
     return recebido, falta
 
 
-@st.dialog("⚠️ CONFIRMAR DATA DO PEDIDO", width="large")
+def _descartar_pendente():
+    """Fechou no X, no Esc ou tocando fora: vale o mesmo que "Corrigir data".
+
+    Sem isso o pedido pendente ficava guardado e a janela reabria no clique
+    seguinte com a data antiga, por cima do que a pessoa já tinha corrigido.
+    """
+    st.session_state.pop('pedido_pendente', None)
+
+
+@st.dialog("⚠️ CONFIRMAR DATA DO PEDIDO", width="large", on_dismiss=_descartar_pendente)
 def confirmar_data_pedido():
     """Dialog modal para confirmação de data antes de salvar pedido."""
     if 'pedido_pendente' not in st.session_state or not st.session_state.pedido_pendente:

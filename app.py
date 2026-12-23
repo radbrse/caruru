@@ -1,6 +1,6 @@
 """
 Sistema de Gestão de Pedidos - Cantinho do Caruru
-Versão 21.13 - Pedidos do dia: quilos a produzir e marcas em cartões
+Versão 21.14 - Novo pedido: a data escolhida nunca é trocada pelo app
 
 Módulos:
   config.py    - Constantes, logger, configurações

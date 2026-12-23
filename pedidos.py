@@ -10,7 +10,7 @@ from config import (
 )
 from utils import (
     limpar_telefone, validar_telefone, validar_quantidade,
-    validar_desconto, validar_entrada, validar_data_pedido, validar_hora,
+    validar_desconto, validar_entrada, validar_data_pedido, validar_hora, problema_data_entrega,
     gerar_id_sequencial, calcular_total
 )
 from database import (
@@ -50,8 +50,8 @@ def criar_pedido(cliente, caruru, bobo, data, hora, status, pagamento, contato, 
     ent, msg = validar_entrada(entrada)
     if msg: avisos.append(msg)
 
-    dt, msg = validar_data_pedido(data, permitir_passado=False)
-    if msg: avisos.append(msg)
+    msg = problema_data_entrega(data)
+    if msg: erros.append(msg)
 
     hr, msg = validar_hora(hora)
     if msg: avisos.append(msg)
@@ -83,7 +83,7 @@ def criar_pedido(cliente, caruru, bobo, data, hora, status, pagamento, contato, 
         "Caruru": qc,
         "Bobo": qb,
         "Valor": val,
-        "Data": dt,
+        "Data": data,
         "Hora": hr,
         "Hora_Entrega": None,
         "Status": status if status in OPCOES_STATUS else "🔴 Pendente",
@@ -106,7 +106,8 @@ def criar_pedido(cliente, caruru, bobo, data, hora, status, pagamento, contato, 
         return None, ["❌ ERRO: Não foi possível salvar o pedido. Tente novamente."], []
 
     st.session_state.pedidos = carregar_pedidos()
-    registrar_alteracao("CRIAR", nid, "pedido_completo", None, f"{cliente} - R${val}")
+    registrar_alteracao("CRIAR", nid, "pedido_completo", None,
+                       f"{cliente} - R${val} - entrega {data.strftime('%d/%m/%Y')}")
 
     sucesso_sync, msg_sync, tipo_op = sincronizar_dados_cliente(
         nome_cliente=cliente.strip(),
