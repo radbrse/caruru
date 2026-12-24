@@ -16,7 +16,7 @@ from pedidos import (atualizar_pedido, excluir_pedido, pedir_exclusao, foto_excl
                      MUDOU_EM_OUTRA_SESSAO)
 from telegram_format import kg
 from financeiro import resumo_pagamento, totais_financeiros
-from ui import cabecalho, cartao, cartao_marcas, zebra
+from ui import cabecalho, quadro_dia, quadro_entregas, zebra
 
 _DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 _DIAS_CURTOS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
@@ -57,16 +57,9 @@ def _hora(pedido):
     return pedido['Hora'].strftime('%H:%M') if isinstance(pedido['Hora'], time) else str(pedido['Hora'])[:5]
 
 
-def _primeira_hora(df):
-    if df.empty:
-        return None
-    horas = df['Hora'].apply(lambda x: x if isinstance(x, time) else time(23, 59))
-    return horas.min().strftime('%H:%M')
-
-
 def _reais(valor):
-    """Total sem centavos, para caber no cartão sem cortar."""
-    return f"R$ {valor:,.0f}".replace(",", ".")
+    """Valor para o quadro do dia: os centavos só aparecem quando existem."""
+    return formatar_valor_br(valor).removesuffix(",00")
 
 
 def _ordenar(df, ordem):
@@ -109,17 +102,49 @@ def _contar_marcas(df):
     return [(icone, n, um if n == 1 else varios) for icone, n, um, varios in contagens if n]
 
 
-def _cartoes_producao(a_entregar):
-    """Quilos a produzir e marcas dos pedidos que ainda faltam entregar no dia."""
-    with st.container(key="kpis_producao"):
-        colunas = st.columns([1, 1, 2])
-        for col, campo, icone, cor, nome in ((colunas[0], 'Caruru', 'panela', 'laranja', "Caruru a produzir"),
-                                             (colunas[1], 'Bobo', 'camarao', 'laranja', "Bobó a produzir")):
-            n = int((a_entregar[campo] > 0).sum())
-            col.markdown(cartao(icone, cor, f"{kg(a_entregar[campo].sum())} kg", nome,
-                                f"em {n} pedido{'s' if n != 1 else ''}" if n else "Nenhum pedido"),
-                         unsafe_allow_html=True)
-        colunas[2].markdown(cartao_marcas(_contar_marcas(a_entregar)), unsafe_allow_html=True)
+def _plural(n, um, varios):
+    return f"{n} {um if n == 1 else varios}"
+
+
+def _horarios(a_entregar, dia):
+    """(próximo horário, quantos já passaram do horário) dos pedidos que faltam entregar no dia."""
+    horas = [h for h in a_entregar['Hora'] if isinstance(h, time)]
+    agora = agora_brasil()
+    if dia < agora.date():
+        return None, len(horas)
+    if dia == agora.date():
+        futuras = [h for h in horas if h >= time(agora.hour, agora.minute)]
+    else:
+        futuras = horas
+    return (min(futuras).strftime('%H:%M') if futuras else None), len(horas) - len(futuras)
+
+
+def _resumo_do_dia(ativos, a_entregar, dia, eh_hoje, cancelados=0):
+    """Dois quadros separados: o que falta entregar (destaque) e os números do dia inteiro."""
+    quando = "hoje" if eh_hoje else f"em {dia.strftime('%d/%m')}"
+    total, falta = len(ativos), len(a_entregar)
+    itens = [(icone, f"{kg(a_entregar[campo].sum())} kg", nome,
+              f"em {_plural(int((a_entregar[campo] > 0).sum()), 'pedido', 'pedidos')}")
+             for campo, icone, nome in (('Caruru', 'panela', "de caruru"), ('Bobo', 'camarao', "de bobó"))
+             if a_entregar[campo].sum() > 0]
+    proximo, passados = _horarios(a_entregar, dia)
+    marcas = _contar_marcas(a_entregar)
+    h_delivery = _horarios(a_entregar[a_entregar['Delivery'] == True], dia)[0]
+    if h_delivery:
+        marcas = [(i, n, f"{t} (próximo às {h_delivery})" if i == 'moto' else t) for i, n, t in marcas]
+    st.markdown(quadro_entregas(quando, total, falta, itens, marcas, proximo, passados),
+                unsafe_allow_html=True)
+
+    vendido, a_receber = totais_financeiros(ativos)
+    devendo = int(ativos.apply(_tem_saldo, axis=1).sum())
+    st.markdown(quadro_dia(f"Resumo do dia inteiro{'' if eh_hoje else dia.strftime(' (%d/%m)')}", [
+        ('sacola', 'neutro', total, "Total de pedidos",
+         f"sem contar {_plural(cancelados, 'cancelado', 'cancelados')}" if cancelados
+         else "entregues e a entregar" if falta else "todos entregues"),
+        ('R$', 'verde', _reais(vendido), "Total vendido", "pago e a receber"),
+        ('R$', 'vermelho' if a_receber > 0 else 'verde', _reais(a_receber), "Falta receber",
+         f"de {_plural(devendo, 'pedido', 'pedidos')}" if a_receber > 0 else "tudo pago"),
+    ]), unsafe_allow_html=True)
 
 
 def _titulo_grupo(nome, df):
@@ -299,25 +324,9 @@ def render():
             c_ir.button(f"Ver {proximo.strftime('%d/%m')}", key="ir_dia_mais_proximo", on_click=_ir_para,
                         args=(proximo,), type="primary", icon=":material/arrow_forward:", use_container_width=True)
     a_entregar = ativos[~ativos['Status'].str.contains("Entregue", na=False)]
-    pendentes = df_dia[df_dia['Status'] == "🔴 Pendente"]
-    delivery = a_entregar[a_entregar['Delivery'] == True]
-    faturamento, a_receber = totais_financeiros(df_dia)
-    h_pend, h_deliv = _primeira_hora(pendentes), _primeira_hora(delivery)
 
-    with st.container(key="kpis"):
-        k1, k2, k3, k4 = st.columns(4)
-        k1.markdown(cartao('sacola', 'laranja', len(ativos), "Pedidos de hoje" if eh_hoje else "Pedidos do dia",
-                           f"{len(a_entregar)} a entregar"), unsafe_allow_html=True)
-        k2.markdown(cartao('R$', 'verde', _reais(faturamento), "Faturamento do dia",
-                           f"{formatar_valor_br(a_receber)} a receber" if a_receber > 0 else "Tudo recebido",
-                           'vermelho' if a_receber > 0 else 'verde'), unsafe_allow_html=True)
-        k3.markdown(cartao('relogio', 'azul', len(pendentes), "Pendentes",
-                           f"Próximo às {h_pend}" if h_pend else "Nenhum pendente"), unsafe_allow_html=True)
-        k4.markdown(cartao('moto', 'neutro', len(delivery), "Delivery a entregar",
-                           f"Próximo às {h_deliv}" if h_deliv else "Nenhum a entregar"), unsafe_allow_html=True)
-
-    if not a_entregar.empty:
-        _cartoes_producao(a_entregar)
+    if not ativos.empty:
+        _resumo_do_dia(ativos, a_entregar, dt_filter, eh_hoje, cancelados=len(df_dia) - len(ativos))
 
     # ── Lista de pedidos ────────────────────────────────────────────────────
     with st.container(border=True):

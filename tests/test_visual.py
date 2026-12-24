@@ -74,10 +74,9 @@ def test_tela_do_dia_esconde_entregues_e_resume_o_dia(tmp_path, monkeypatch):
     texto = _texto(at)
     assert 'Marcos Bonfim' in texto and 'Ana Paula' in texto
     assert 'Tiago Reis' not in texto              # entregue fica fora do filtro "A entregar"
-    assert '2 a entregar' in texto                # cartão de pedidos
-    assert 'R$ 110,00 a receber' in texto         # entrada descontada do que falta receber
-    assert 'Próximo às 10:30' in texto            # único pendente
-    assert '<b>6 kg</b><span>Caruru a produzir</span>' in texto
+    assert '<b>2</b><span>pedidos</span>' in texto and '1 de 3 já entregue' in texto
+    assert '<b>R$ 110</b><span>Falta receber</span>' in texto   # entrada descontada
+    assert '<b>6 kg</b><span>de caruru</span>' in texto
 
 
 def test_menu_mostra_contagem_e_navega_por_chave(tmp_path, monkeypatch):

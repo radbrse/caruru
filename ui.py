@@ -55,9 +55,6 @@ section[data-testid="stSidebar"]{background:linear-gradient(180deg,#C94308 0%,#A
 .pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 12px 4px 8px;font-weight:800;font-size:13.5px;white-space:nowrap;line-height:1.4}
 [data-testid="stButtonGroup"] [role="radiogroup"],[data-testid="stButtonGroup"] [role="toolbar"]{flex-wrap:wrap}
 .tag{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:800;margin-right:10px;white-space:nowrap}
-.kc .marcas{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:4px}
-.kc .marcas span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-.kc .marcas b{font-size:20px}
 .grupo{color:#6B5A50;font-size:14px;margin:0;padding:.7rem .65rem .3rem}
 [data-testid="stMarkdownContainer"]:has(>.grupo){margin-bottom:0}
 .grupo b{color:#2A1A12;font-size:15px;margin-right:.35rem}
@@ -120,7 +117,44 @@ section[data-testid="stSidebar"]{background:linear-gradient(180deg,#C94308 0%,#A
 .cal-legenda .feito{background:#E3F5E5;border:1px solid #1F6A2C}
 .cal-legenda .hoje{box-shadow:inset 0 0 0 2px #C94308}
 .cal-legenda em{font-style:normal;margin-left:auto}
+/* Pedidos do dia: "Falta entregar" em destaque; "Dia inteiro" discreto, com os totais. */
+.qd{background:#fff;border:1px solid #E6D6C9;border-radius:18px;padding:16px 20px;margin-bottom:1rem;color:#2A1A12}
+.qd-falta{border:2px solid #C94308}
+.qd-tit{font-size:18px;font-weight:800;margin-bottom:10px}
+.qd-falta .qd-tit{color:#C94308}
+.qd-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px 24px;align-items:center}
+.qd-num>div:first-child{display:flex;align-items:baseline;gap:8px}
+.qd-num b{font-size:52px;line-height:1;font-weight:800;font-variant-numeric:tabular-nums}
+.qd-num span{font-size:20px;font-weight:800}
+.qd-num p{margin:0!important;font-size:14px;color:#6B5A50;font-weight:700;line-height:1.45}
+.qd-num em{font-style:normal;color:#8A5A00;font-weight:800}
+.qd-barra{height:8px;border-radius:99px;background:#F3E9E0;overflow:hidden;margin:10px 0 6px}
+.qd-barra i{display:block;height:100%;background:#2E8B3E;border-radius:99px}
+.qd-item{display:flex;align-items:center;gap:12px}
+.qd .ico{width:50px;height:50px;border-radius:50%;display:grid;place-items:center;flex:none;font-weight:800;font-size:18px}
+.qd-item b{display:block;font-size:28px;font-weight:800;line-height:1.15;white-space:nowrap;font-variant-numeric:tabular-nums}
+.qd-item span{display:block;font-size:15px;font-weight:700;line-height:1.3}
+.qd-item small{display:block;font-size:13.5px;color:#6B5A50;font-weight:600}
+.qd-marcas{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin-top:14px;padding-top:12px;border-top:1px solid #E6D6C9;font-size:14.5px;font-weight:700;color:#6B5A50}
+.qd-marcas i{font-style:normal}
+.qd-marcas span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.qd-marcas b{font-size:18px;color:#2A1A12}
+.qd-dia{background:#FBF3EC;padding:12px 20px}
+.qd-dia .qd-tit{font-size:14.5px;color:#6B5A50;margin-bottom:8px}
+.qd-dia .ico{width:38px;height:38px;font-size:14px}
+.qd-dia .qd-item b{font-size:20px}
+.qd-dia .qd-item span{font-size:14px}
+.qd-feito{display:flex;align-items:center;gap:14px;background:#E3F5E5;border-color:#BFE3C5}
+.qd-feito .ico{background:#fff!important}
+.qd-feito b{display:block;font-size:20px;font-weight:800;color:#1F6A2C}
+.qd-feito span{font-size:15px;font-weight:700}
 @media (max-width:640px){
+  .qd{padding:14px}
+  .qd-falta .qd-grade{grid-template-columns:1fr 1fr;gap:14px 10px}
+  .qd-num{grid-column:1/-1}
+  .qd-falta .qd-item{gap:8px}
+  .qd-falta .ico{width:40px;height:40px}
+  .qd-falta .qd-item b{font-size:24px}
   [class*="st-key-linha_"] [data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:.35rem .75rem}
   [class*="st-key-linha_"] [data-testid="stColumn"]{width:auto!important;flex:0 1 auto!important;min-width:0!important}
   [class*="st-key-linha_"] [data-testid="stColumn"]:has(.idp),[class*="st-key-linha_"] [data-testid="stColumn"]:has(.horap){display:none}
@@ -140,11 +174,9 @@ section[data-testid="stSidebar"]{background:linear-gradient(180deg,#C94308 0%,#A
   .st-key-cab_tabela{display:none}
   [class*="st-key-kpis"] [data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:.6rem}
   [class*="st-key-kpis"] [data-testid="stColumn"]{flex:1 1 calc(50% - .6rem)!important;width:calc(50% - .6rem)!important;min-width:calc(50% - .6rem)!important}
-  .st-key-kpis_producao [data-testid="stColumn"]:last-child{flex-basis:100%!important;width:100%!important}
   .kc{flex-direction:column;align-items:flex-start;padding:12px;gap:8px}
   .kc .ico{width:40px;height:40px}
   .kc b{font-size:22px}
-  .kc:has(.marcas) .ico{display:none}
   .kc em{white-space:normal}
 }
 </style>
@@ -223,14 +255,41 @@ def cartao(icone, cor, valor, rotulo, sub='', cor_sub='cinza'):
             f'<div><b>{valor}</b><span>{rotulo}</span>{linha}</div></div>')
 
 
-def cartao_marcas(itens):
-    """Cartão com a contagem de cada marca. `itens`: [(ícone, quantidade, texto)]."""
-    fundo, tinta = CORES['neutro']
-    marcas = ''.join(f'<span>{svg(icone, 18)}<b>{n}</b>{texto}</span>' for icone, n, texto in itens)
-    corpo = (f'<span>Atenção aos pedidos</span><div class="marcas">{marcas}</div>' if itens
-             else '<span>Nenhum pedido a entregar com marca especial</span>')
-    return (f'<div class="kc"><div class="ico" style="background:{fundo};color:{tinta}">{svg("nota", 26)}</div>'
-            f'<div>{corpo}</div></div>')
+def _circulo(icone, cor, tamanho=26):
+    fundo, tinta = CORES[cor]
+    simbolo = svg(icone, tamanho) if icone in NOMES else icone
+    return f'<div class="ico" style="background:{fundo};color:{tinta}">{simbolo}</div>'
+
+
+def quadro_entregas(quando, total, falta, itens, marcas, proximo=None, passados=0):
+    """Quadro principal do dia: quantos pedidos faltam entregar, com quilos, marcas e andamento.
+
+    `itens`: [(ícone, valor, nome, detalhe)]; `marcas`: [(ícone, quantidade, texto)].
+    """
+    if not falta:
+        texto = f"Os {total} pedidos foram entregues." if total > 1 else "O pedido foi entregue."
+        return (f'<div class="qd qd-feito">{_circulo("ok", "verde")}'
+                f'<div><b>Tudo entregue {quando}</b><span>{texto}</span></div></div>')
+    feitos = total - falta
+    andamento = (f'{feitos} de {total} já entregue{"s" if feitos != 1 else ""}' if feitos
+                 else "Nenhum entregue ainda")
+    horas = [f"Próximo às {proximo}"] if proximo else []
+    avisos = ([f'<em>{passados} com horário já passado</em>'] if passados else [])
+    quilos = ''.join(f'<div class="qd-item">{_circulo(icone, "laranja")}<div><b>{valor}</b><span>{nome}</span>'
+                     f'<small>{detalhe}</small></div></div>' for icone, valor, nome, detalhe in itens)
+    selos = ''.join(f'<span>{svg(icone, 18)}<b>{n}</b>{texto}</span>' for icone, n, texto in marcas)
+    selos = f'<div class="qd-marcas"><i>Entre eles:</i>{selos}</div>' if selos else ''
+    return (f'<div class="qd qd-falta"><div class="qd-tit">Falta entregar {quando}</div><div class="qd-grade">'
+            f'<div class="qd-num"><div><b>{falta}</b><span>pedido{"s" if falta != 1 else ""}</span></div>'
+            f'<div class="qd-barra"><i style="width:{100 * feitos / total:.0f}%"></i></div>'
+            f'<p>{andamento}</p><p>{" · ".join(horas + avisos)}</p></div>{quilos}</div>{selos}</div>')
+
+
+def quadro_dia(titulo, itens):
+    """Quadro discreto com os totais do dia. `itens`: [(ícone, cor, valor, nome, detalhe)]."""
+    corpo = ''.join(f'<div class="qd-item">{_circulo(icone, cor, 20)}<div><b>{valor}</b><span>{nome}</span>'
+                    f'<small>{detalhe}</small></div></div>' for icone, cor, valor, nome, detalhe in itens)
+    return f'<div class="qd qd-dia"><div class="qd-tit">{titulo}</div><div class="qd-grade">{corpo}</div></div>'
 
 
 _CARURU = """<svg viewBox="0 0 320 210" role="img" aria-label="Alguidar de caruru com camarões, quiabo e vapor">
