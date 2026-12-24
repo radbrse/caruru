@@ -16,6 +16,21 @@ def nome_busca(valor):
                    if not unicodedata.combining(c))
 
 
+
+def contem_busca(textos, termo):
+    """Máscara das linhas que têm todas as palavras do termo, sem ligar para acento,
+    maiúscula ou ordem ("lucia ana" encontra "ANA LÚCIA")."""
+    palavras = nome_busca(termo).split()
+    return textos.map(nome_busca).map(lambda t: all(p in t for p in palavras)).astype(bool)
+
+
+def busca_pedido(df, termo):
+    """Linhas cujo cliente ou número de pedido combina com o termo ("#12" ou "12")."""
+    numero = str(termo).strip().lstrip('#')
+    por_numero = df['ID_Pedido'].astype(str).str.contains(numero, regex=False) if numero else False
+    return df[contem_busca(df['Cliente'], termo) | por_numero]
+
+
 def data_pedido(valor):
     if pd.isna(valor):
         raise ValueError('data ausente')

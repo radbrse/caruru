@@ -29,6 +29,16 @@ from sheets import (
     ler_ultima_data_envio, resetar_ultima_data_envio,
 )
 from telegram_format import formatar_mensagem
+from integridade import contem_busca
+
+
+
+def _buscar_alteracoes(df, termo):
+    """Número ("12" ou "#12") traz só aquele pedido; texto procura em toda a linha."""
+    numero = termo.lstrip('#')
+    if numero.isdigit():
+        return df[pd.to_numeric(df['ID_Pedido'], errors='coerce') == int(numero)]
+    return df[contem_busca(df.fillna('').astype(str).agg(' '.join, axis=1), termo)]
 
 
 def _secao_lixeira():
@@ -136,7 +146,13 @@ def render():
         if df_hist is not None and not df_hist.empty:
             try:
                 df_hist = df_hist.sort_values('Timestamp', ascending=False)
-                st.dataframe(df_hist, use_container_width=True, hide_index=True)
+                busca = (st.text_input("Buscar", placeholder="Número do pedido, cliente ou campo",
+                                       key="busca_alteracoes") or "").strip()
+                exibido = _buscar_alteracoes(df_hist, busca) if busca else df_hist
+                if exibido.empty:
+                    st.info(f"Nenhuma alteração encontrada para “{busca}”.")
+                else:
+                    st.dataframe(exibido, use_container_width=True, hide_index=True)
 
                 csv_hist = df_hist.to_csv(index=False).encode('utf-8')
                 st.download_button("📥 Exportar Histórico", csv_hist, "historico.csv", "text/csv")

@@ -5,10 +5,25 @@ import pandas as pd
 from datetime import date, time
 
 from config import logger, hoje_brasil, OPCOES_STATUS, obter_preco_base
+from integridade import contem_busca
 from utils import calcular_total, problema_data_entrega
 
 _SEM_CLIENTE = "-- Selecione --"
 _DATA_MINIMA, _DATA_MAXIMA = date.min, date.max
+
+
+def _nomes_clientes(termo=""):
+    nomes = pd.Series(sorted(st.session_state.clientes['Nome'].astype(str).unique()), dtype=object)
+    return (nomes[contem_busca(nomes, termo)] if termo.strip() else nomes).tolist()
+
+
+def _ao_buscar():
+    """Mantém o cliente escolhido se ele combina com a busca; com um só resultado, já
+    escolhe. Grava sempre: a lista de opções mudou e o Streamlit perderia a escolha."""
+    nomes = _nomes_clientes(st.session_state.get('busca_cliente_novo') or "")
+    atual = st.session_state.get('sel_cliente_novo')
+    st.session_state['sel_cliente_novo'] = (
+        atual if atual in nomes else nomes[0] if len(nomes) == 1 else _SEM_CLIENTE)
 
 
 def render():
@@ -45,6 +60,7 @@ def render():
         st.session_state['sel_cliente_novo'] = _SEM_CLIENTE
         st.session_state['toggle_novo_cliente'] = False
         st.session_state['input_novo_cliente'] = ""
+        st.session_state['busca_cliente_novo'] = ""
         st.session_state.pop('np_cliente_anterior', None)
 
     # Botão para limpar o formulário
@@ -65,22 +81,14 @@ def render():
         # Atualiza _v para refletir a nova versão gerada por _limpar_form()
         _v = st.session_state.np_form_v
 
-    # Carrega lista de clientes
-    try:
-        clis = sorted(st.session_state.clientes['Nome'].astype(str).unique().tolist())
-    except Exception as e:
-        logger.warning(f"Erro ao carregar lista de clientes: {e}")
-        clis = []
-
-    lista_clientes = [_SEM_CLIENTE] + clis
-
     st.markdown("### Cliente")
 
     col_cliente, col_novo = st.columns([4, 1])
     with col_novo:
         eh_novo = st.toggle("✍️ Novo", key="toggle_novo_cliente", help="Ativar para digitar um nome que não está cadastrado")
 
-    contato_cliente = ""
+    contato_cliente = busca = ""
+    clis = []
     if eh_novo:
         with col_cliente:
             c_sel = st.text_input(
@@ -92,10 +100,20 @@ def render():
             st.info("💡 Este cliente será cadastrado automaticamente ao salvar o pedido.")
     else:
         with col_cliente:
+            # O filtro da própria lista compara letra por letra ("joao" não acha "JOÃO").
+            busca = (st.text_input(
+                "🔎 Buscar cliente",
+                placeholder="Parte do nome, com ou sem acento",
+                key="busca_cliente_novo", on_change=_ao_buscar
+            ) or "").strip()
+            try:
+                clis = _nomes_clientes(busca)
+            except Exception as e:
+                logger.warning(f"Erro ao carregar lista de clientes: {e}")
             # Selectbox do cliente FORA do form para poder buscar o contato
             c_sel = st.selectbox(
                 "👤 Nome do Cliente",
-                lista_clientes,
+                [_SEM_CLIENTE] + clis,
                 key="sel_cliente_novo"
             )
 
@@ -111,7 +129,11 @@ def render():
         else:
             c_sel = ""  # Reseta para vazio se for "-- Selecione --"
 
-    if not c_sel:
+    if not c_sel and busca and not clis:
+        st.warning(f"Nenhum cliente encontrado para “{busca}”. Confira o nome ou ative '✍️ Novo' para cadastrar.")
+    elif not c_sel and busca:
+        st.info(f"💡 {len(clis)} clientes encontrados para “{busca}”. Escolha na lista acima.")
+    elif not c_sel:
         st.info("💡 Selecione um cliente cadastrado ou ative '✍️ Novo' para digitar um nome novo.")
     else:
         st.success(f"📱 Contato encontrado: **{contato_cliente}**" if contato_cliente else "⚠️ Cliente sem telefone cadastrado")
