@@ -10,6 +10,7 @@ from config import logger, hoje_brasil, agora_brasil, OPCOES_STATUS, OPCOES_PAGA
 from utils import (formatar_valor_br, get_status_badge, get_saldo_html, get_whatsapp_link,
                    limpar_telefone, cliente_html, campo_kg, get_obs_icon)
 from database import carregar_pedidos
+from integridade import busca_pedido
 from pedidos import (atualizar_pedido, excluir_pedido, pedir_exclusao, foto_exclusao, esquecer_exclusao,
                      foto_edicao, esquecer_edicao, campos_alterados, fechar_por_conflito, mostrar_conflito,
                      MUDOU_EM_OUTRA_SESSAO)
@@ -349,11 +350,7 @@ def render():
 
         df_lista = _FILTROS[filtro](df_dia)
         if busca and busca.strip():
-            termo = busca.strip().lower()
-            df_lista = df_lista[
-                df_lista['Cliente'].str.lower().str.contains(termo, regex=False, na=False) |
-                df_lista['ID_Pedido'].astype(str).str.contains(termo, regex=False, na=False)
-            ]
+            df_lista = busca_pedido(df_lista, busca)
         df_lista = _ordenar(df_lista, ordem)
 
         nome_marcas = "Com alguma marca" if todas else " ou ".join(marcas)

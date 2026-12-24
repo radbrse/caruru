@@ -5,6 +5,7 @@ import pandas as pd
 from datetime import time
 
 from config import logger
+from integridade import busca_pedido
 from database import salvar_pedidos, carregar_pedidos, registrar_alteracao
 from sheets import sincronizar_automaticamente
 from pedidos import atualizar_pedido
@@ -135,6 +136,9 @@ def render():
                 st.session_state[chave] = limite
         st.session_state['hist_limites'] = (_min_d, _max_d)
 
+        busca = (st.text_input("Buscar", placeholder="Nome ou número, com ou sem acento",
+                               key="busca_historico") or "").strip()
+
         col_t, col_de, col_ate, col_tudo, col_ord = st.columns([1.6, 1, 1, 1, 1.3], vertical_alignment="bottom")
         with col_t:
             tipo_filtro = st.pills("Tipo", ["Extra", "Convencional"], key="filtro_tipo_historico_v2")
@@ -174,6 +178,9 @@ def render():
                 return _de_str <= s <= _ate_str
 
             df_entregues = df_entregues[df_entregues['Data'].apply(_data_no_intervalo)]
+
+        if busca:
+            df_entregues = busca_pedido(df_entregues, busca)
 
         # ── Ordenação ─────────────────────────────────────────────────────────
         try:
@@ -303,7 +310,8 @@ def render():
                         st.rerun()
 
         if df_entregues.empty:
-            st.info("Nenhum pedido entregue no período escolhido.")
+            st.info(f"Nenhum pedido entregue encontrado para “{busca}” com o período e o tipo escolhidos." if busca
+                    else "Nenhum pedido entregue no período escolhido.")
             return
         with st.container(border=True):
             with st.container(key="cab_tabela"):

@@ -1,8 +1,15 @@
 # Cantinho do Caruru — Documentação Técnica
 
-Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.14**.
+Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.15**.
 
 ---
+
+## Buscas 21.15 (23/12/2026)
+
+- **Novo pedido → "Buscar cliente"** (`busca_cliente_novo`): o filtro do `st.selectbox` roda no navegador e compara letra por letra ("joao" não acha "JOÃO"), sem opção para ignorar acentos. O campo filtra a lista no servidor; `_ao_buscar` já escolhe quando há um só resultado e sempre regrava `sel_cliente_novo`, porque a lista de opções muda.
+- **Histórico → "Buscar"** (`busca_historico`): cliente ou número, somado ao período e ao tipo; cartões e "Selecionar todos" seguem o que está na tela. Em Manutenção → Histórico (`busca_alteracoes`), número traz só aquele pedido e texto procura na linha inteira; a exportação continua completa.
+- Busca nova usa `integridade.contem_busca` / `busca_pedido` (sem acento, maiúscula ou ordem das palavras). Pedidos do dia passou a usar também; antes dependia do acento.
+- Testes: `tests/test_buscas.py`.
 
 ## Data em Novo pedido 21.14 (23/12/2026)
 

@@ -90,7 +90,10 @@ def test_todas_buscas_textuais_sao_literais(ambiente):
                 if node.args and isinstance(node.args[0],ast.Name) and node.args[0].id in ['termo','busca_cliente','filtro']:
                     assert any(k.arg=='regex' and isinstance(k.value,ast.Constant) and k.value.value is False for k in node.keywords)
                     count+=1
-    assert count==7  # gerenciar busca por nome e por número
+    assert count==5  # gerenciar busca por nome e por número
+    from integridade import busca_pedido  # Pedidos do dia e Histórico
+    vip=pd.DataFrame([dict(ID_Pedido=1,Cliente='Cliente [VIP]'),dict(ID_Pedido=2,Cliente='Outro')])
+    assert [list(busca_pedido(vip,t).ID_Pedido) for t in ('[','.*','(')]==[[1],[],[]]
     assert pd.Series(['Cliente [VIP]']).str.contains('[',regex=False).tolist()==[True]
 
 

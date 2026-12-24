@@ -1,6 +1,6 @@
 """
 Sistema de Gestão de Pedidos - Cantinho do Caruru
-Versão 21.14 - Novo pedido: a data escolhida nunca é trocada pelo app
+Versão 21.15 - Busca de cliente sem depender de acento e busca no Histórico
 
 Módulos:
   config.py    - Constantes, logger, configurações
