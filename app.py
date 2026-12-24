@@ -1,6 +1,6 @@
 """
 Sistema de Gestão de Pedidos - Cantinho do Caruru
-Versão 21.15 - Busca de cliente sem depender de acento e busca no Histórico
+Versão 21.16 - Pedidos do dia: o que falta entregar separado do resumo do dia
 
 Módulos:
   config.py    - Constantes, logger, configurações

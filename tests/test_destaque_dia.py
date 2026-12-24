@@ -88,29 +88,6 @@ def test_cancelado_nao_sobe(dia):
     assert _ordem(_marcar(dia, 'Delivery')) == [4, 5, 1, 2, 3]
 
 
-def _cartoes(at):
-    return ' | '.join(re.sub('<[^>]+>', ' ', m.value) for m in at.markdown if 'class="kc"' in m.value)
-
-
-def test_cartoes_de_producao_so_com_o_que_falta_entregar(dia):
-    texto = re.sub(' +', ' ', _cartoes(dia))
-    assert '5,5 kg Caruru a produzir em 4 pedidos' in texto    # sem o cancelado
-    assert '0 kg Bobó a produzir Nenhum pedido' in texto
-    assert '1 delivery' in texto and '1 congelado' in texto and '1 com observação' in texto
-    assert 'vegano' not in texto
-    dia.pills(key='filtro_pedidos_dia').set_value('Delivery').run()
-    assert '5,5 kg Caruru a produzir' in re.sub(' +', ' ', _cartoes(dia))   # não depende do filtro
-
-
-def test_sem_nada_a_entregar_os_cartoes_de_producao_somem(base):  # noqa: F811
-    import database
-    assert database.salvar_pedidos(pd.DataFrame([_pedido(1, 'Ana') | dict(Status='✅ Entregue')]), substituir=True)
-    at = _sessao()
-    at.run()
-    assert not at.exception
-    assert 'a produzir' not in _cartoes(at) and 'Pedidos de hoje' in _cartoes(at)
-
-
 def test_botoes_da_linha_funcionam_com_destaque(dia):
     import database
     _marcar(dia, 'Delivery')

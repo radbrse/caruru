@@ -1,8 +1,15 @@
 # Cantinho do Caruru — Documentação Técnica
 
-Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.15**.
+Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Streamlit, hospedado no Streamlit Community Cloud. Versão atual: **21.16**.
 
 ---
+
+## Quadros do dia 21.16 (24/12/2026)
+
+- **Pedidos do dia tem dois quadros** (`_resumo_do_dia`), no lugar das duas fileiras de cartões: "Falta entregar" (`ui.quadro_entregas`, destaque) só com o que ainda não saiu, e "Resumo do dia inteiro" (`ui.quadro_dia`, discreto) com total de pedidos, vendido e a receber. O total do dia nunca volta a ser o primeiro número da tela: era lido como "67 para entregar".
+- **Horário:** "Próximo às" só considera horário que ainda não passou; os vencidos entram em "N com horário já passado" (`_horarios`; em dia passado, todos). Tudo entregue → faixa verde. Dia sem pedido ativo → nenhum quadro.
+- Os dois quadros são HTML com grade própria (`.qd*`), sem `st.columns`: não cortam texto em tela estreita. `ui.cartao` segue em Gerenciar e Histórico.
+- Testes: `tests/test_resumo_dia.py`.
 
 ## Buscas 21.15 (23/12/2026)
 
@@ -23,7 +30,7 @@ Sistema de gestão de pedidos para uma confeitaria baiana. Desenvolvido em Strea
 
 ## Cartões de produção 21.13 (23/12/2026)
 
-- **Pedidos do dia:** o texto "A produzir..." virou uma segunda fileira de cartões (`_cartoes_producao`, container `kpis_producao`): caruru, bobó (kg e em quantos pedidos) e a contagem de cada marca (`_contar_marcas` + `ui.cartao_marcas`). Conta só o que falta entregar, não depende dos filtros da lista e some quando não há nada a entregar.
+- (Substituído pelos quadros da 21.16.) **Pedidos do dia:** o texto "A produzir..." virou uma segunda fileira de cartões (`_cartoes_producao`, container `kpis_producao`): caruru, bobó (kg e em quantos pedidos) e a contagem de cada marca (`_contar_marcas` + `ui.cartao_marcas`). Conta só o que falta entregar, não depende dos filtros da lista e some quando não há nada a entregar.
 - No celular, caruru e bobó ficam lado a lado e as marcas ocupam a linha inteira.
 
 ## Mostrar primeiro 21.12 (23/12/2026)
